@@ -10,7 +10,7 @@ class Body {
   constructor(g, i) { this.g = g; this.i = i; this.skin = new GooSkin({ seed: i * 1.73 + 0.4 }); g.scene.add(this.skin.mesh); this.p = newPose(); this.p.seed = i * 1.73 + 0.4; this.p.melt = 1; this.want = 1; this.rate = 1; this.disguise = 0; this.wantDis = 0; this.stun = 0; this.hit = 0; this.v = 0; this.trail = 0; this.p.time = i * 7; }
   get up() { return this.p.melt < 0.35; } get gone() { return this.p.melt > 0.985 && this.want === 1; } get x() { return this.p.x; } get z() { return this.p.z; }
   dist() { const h = this.g.player.head; return Math.hypot(h.x - this.p.x, h.z - this.p.z); }
-  rise(x, z, yaw, { dis = 0, rate = 0.8, quiet = false } = {}) { const p = this.p; p.x = x; p.y = 0; p.z = z; p.yaw = yaw; p.scale = 1; p.lean = 0; p.melt = 0.985; this.want = 0; this.rate = rate; this.disguise = this.wantDis = dis; this.stun = 0; this.v = 0; p.reach = p.mouth = p.crawl = p.raise = p.stretch = p.look = 0; this.g.level.splat(x, z, 0.9, 0.9); if (!quiet) this.g.audio.play('rise', { pos: { x, y: 0.3, z }, vol: 0.9, rate: 0.8 + rate * 0.4 }); }
+  rise(x, z, yaw, { dis = 0, rate = 0.8, quiet = false } = {}) { const p = this.p; p.x = x; p.y = 0; p.z = z; p.yaw = yaw; p.scale = 1; p.lean = 0; p.melt = 0.985; p.st = null; this.want = 0; this.rate = rate; this.disguise = this.wantDis = dis; this.stun = 0; this.v = 0; p.reach = p.mouth = p.crawl = p.raise = p.stretch = p.look = 0; this.g.level.splat(x, z, 0.9, 0.9); if (!quiet) this.g.audio.play('rise', { pos: { x, y: 0.3, z }, vol: 0.9, rate: 0.8 + rate * 0.4 }); }
   sink(rate = 1.1, quiet = false) { if (this.want === 1) return; this.want = 1; this.rate = rate; if (!quiet) this.g.audio.play('splat', { pos: { x: this.p.x, y: 0.4, z: this.p.z }, vol: 0.8 }); }
   walk(field, speed, dt, side = 0) {
     const g = this.g, p = this.p; if (this.stun > 0 || p.melt > 0.25) speed = 0; const h = g.player.head, d = this.dist(); steer(g.level.map, field, p.x, p.z, dirOut); let dx = dirOut.x, dz = dirOut.z;
@@ -21,10 +21,10 @@ class Body {
   update(dt) {
     const p = this.p, g = this.g, vis = !this.gone; this.skin.mesh.visible = vis; if (!vis) { p.melt = 1; this.v = 0; return; }
     p.time += dt; const s = Math.sign(this.want - p.melt); p.melt += s * dt * this.rate; if (s > 0 ? p.melt > this.want : p.melt < this.want) p.melt = this.want; this.stun = Math.max(0, this.stun - dt); if (this.stun > 0 && this.want === 0) p.melt = Math.min(0.62, p.melt + dt * 3.2);
-    p.speed = this.v; p.phase += dt * (this.v * 2.5 + 0.2); this.hit = Math.max(0, this.hit - dt * 1.8); this.disguise += (this.wantDis - this.disguise) * Math.min(1, dt * 1.6); p.suit = this.disguise > 0.5 ? 1 : Math.max(0, p.suit - dt * 1.2);
-    const u = this.skin.uniforms; u.uDisguise.value = this.disguise; u.uHit.value = this.hit; u.uRipple.value = 0.018 + p.melt * 0.03 + this.hit * 0.03; u.uDrip.value = 0.5 + p.melt * 0.8; const h = g.player.head; p.tx = h.x; p.ty = h.y; p.tz = h.z; solvePose(this.skin, p); if (this.disguise > 0.6) u.uEyes.value *= 0.15;
+    p.speed = this.v; this.hit = Math.max(0, this.hit - dt * 1.8); this.disguise += (this.wantDis - this.disguise) * Math.min(1, dt * 1.6); p.suit = this.disguise > 0.5 ? 1 : Math.max(0, p.suit - dt * 1.2);
+    const u = this.skin.uniforms; u.uDisguise.value = this.disguise; u.uHit.value = this.hit; u.uRipple.value = 0.018 + p.melt * 0.03 + this.hit * 0.03 + p.jolt * 0.012; u.uDrip.value = 0.5 + p.melt * 0.8; const h = g.player.head; p.tx = h.x; p.ty = h.y; p.tz = h.z; solvePose(this.skin, p); if (this.disguise > 0.6) u.uEyes.value *= 0.15;
     this.trail += dt; if (this.trail > 0.14 && this.disguise < 0.5) { this.trail = 0; g.level.splat(p.x, p.z, 0.45 + this.v * 0.05, 0.55 + Math.random() * 0.3); }
-    if (this.v > 1 && !p.crawl) { const k = Math.floor(p.phase / Math.PI); if (k !== this.stepK) { this.stepK = k; g.audio.play('wetstep', { pos: { x: p.x, y: 0.1, z: p.z }, vol: 0.55 + this.v * 0.1, vary: 0.35 }); } }
+    if (p.steps !== this.stepK) { const k = this.stepK; this.stepK = p.steps; if (k !== undefined && this.v > 0.6 && p.melt < 0.3) { g.audio.play('wetstep', { pos: { x: p.x, y: 0.1, z: p.z }, vol: 0.55 + this.v * 0.1, vary: 0.35 }); } }
     if (this.disguise < 0.5) g.level.darkness.push({ x: p.x, z: p.z, r: 6, k: 0.62 * (1 - p.melt) });
   }
 }

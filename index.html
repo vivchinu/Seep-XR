@@ -70,11 +70,13 @@
     <form id="opts">
       <fieldset><legend><span>Difficulty</span></legend><div><label><input type="radio" name="diff" value="uneasy"><span>Uneasy</span></label><label><input type="radio" name="diff" value="hunted" checked><span>Hunted</span></label><label><input type="radio" name="diff" value="relentless"><span>Relentless</span></label></div></fieldset>
       <fieldset><legend><span>Flashing</span></legend><div><label><input type="radio" name="flash" value="full" checked><span>Full</span></label><label><input type="radio" name="flash" value="reduced"><span>Reduced</span></label></div></fieldset>
+      <fieldset><legend><span>Film look</span></legend><div id="looks"><label><input type="radio" name="lut" value="sick" checked><span>Level -13</span></label><label><input type="radio" name="lut" value="tape"><span>Worn tape</span></label><label><input type="radio" name="lut" value="bleach"><span>Bleach bypass</span></label><label><input type="radio" name="lut" value="night"><span>Night shot</span></label><label><input type="radio" name="lut" value="off"><span>Off</span></label><label><input type="radio" name="lut" value="file"><span id="cubename">Load a .cube file</span></label></div></fieldset>
       <fieldset><legend><span>Recording display</span></legend><div><label><input type="radio" name="find" value="on" checked><span>On</span></label><label><input type="radio" name="find" value="off"><span>Off</span></label></div></fieldset>
       <fieldset><legend><span>VR turning</span></legend><div><label><input type="radio" name="turn" value="snap" checked><span>Snap</span></label><label><input type="radio" name="turn" value="smooth"><span>Smooth</span></label></div></fieldset>
       <fieldset><legend><span>VR picture</span></legend><div><label><input type="radio" name="pic" value="sharp" checked><span>Sharp</span></label><label><input type="radio" name="pic" value="fast"><span>Fast, if it stutters</span></label></div></fieldset>
       <fieldset><legend><span>VR comfort edges</span></legend><div><label><input type="radio" name="vig" value="on" checked><span>On</span></label><label><input type="radio" name="vig" value="off"><span>Off</span></label></div></fieldset>
     </form>
+    <input type="file" id="cube" accept=".cube,text/plain" hidden>
     <details><summary>Controls</summary><table>
       <tr><th></th><th>Quest controllers</th><th>Keyboard and mouse</th></tr>
       <tr><th>Move, sprint</th><td>Left stick, click it to sprint</td><td>WASD, Shift</td></tr>

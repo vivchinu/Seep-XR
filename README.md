@@ -31,7 +31,7 @@ You need [Node.js](https://nodejs.org) 22.12 or newer on the PC. Run `npm instal
 3. In a second terminal, run `& "$env:USERPROFILE\.metavr\bin\metavr.exe" adb reverse tcp:5174 tcp:5174` (or `adb reverse tcp:5174 tcp:5174` if you have adb).
 4. In the Quest browser, open `http://localhost:5174` and press **Enter VR**.
 
-If it stutters, set **VR picture** to Fast on the start page.
+If it stutters, set **VR picture** to Fast on the start page. The game also helps itself: if the headset can't keep up for a few seconds, it turns off the torch's shadows first, then the fine surface detail.
 
 ### On the PC
 
@@ -53,6 +53,21 @@ Run `npm run preview`, open `http://localhost:5174`, choose **Play on this scree
 | Pull free of a hand | Shake your hands, or flash it | Tap E, or flash it |
 | Leave a cabinet | B or Y, or step back | Q |
 
+## Film looks
+
+**Film look** on the start page changes the colour of the whole game, in VR and on a PC. Each look is a LUT (a colour table).
+
+| Look | What it does |
+| --- | --- |
+| Level -13 | The normal look: sickly yellow light, deep reds |
+| Worn tape | Faded, with lifted blacks |
+| Bleach bypass | Hard contrast, little colour |
+| Night shot | A camcorder's green night mode |
+| Off | No colour change |
+| Load a .cube file | Your own LUT, for example one exported from DaVinci Resolve or Photoshop. 1D and 3D LUTs both work. The file stays on your device |
+
+When something hunts you, the colour drains out of everything except red. Night shot and Off don't do this, and with your own file the effect is weaker.
+
 ## How to survive (spoilers)
 
 - **The goo** watches you first, sometimes dressed as a person. When it hunts, flash it twice or more, or break its line of sight. Later it splits into several people. It cannot enter the safe room.
@@ -69,15 +84,18 @@ Run `npm run preview`, open `http://localhost:5174`, choose **Play on this scree
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Game with live reload at `http://localhost:5173` |
-| `npm test` | Checks 150 generated mazes, checks that every hand and eye has a solid wall behind it, and lets bots play the arcade games |
+| `npm test` | Checks 150 generated mazes, checks that every hand and eye has a solid wall behind it, lets bots play the arcade games, and checks the film looks and how the creatures move |
 | `npm run deploy` | Builds the game and puts it online through the `gh-pages` branch |
 | `npm run models` | Rebuilds `public/models` from the original downloads (`MODEL_SRC` sets the folder) |
+| `node tools/make-hand.mjs` | Rebuilds the player's hand, `public/models/hand.glb`, with its 17 joints |
 
 Two more checks run in the browser console while `npm run dev` is on:
 
 - `http://localhost:5173/?dev&seed=7`, then `(await import('/tests/playthrough.mjs')).run({ calm: false })`: a bot plays the whole game with the keyboard controls.
 - `http://localhost:5173/?dev&emu&seed=7`, press Enter VR, then `(await import('/tests/quest.mjs')).run()`: an emulated Quest 3 tries the main controller actions. Add `&tick` to the address if the browser window is hidden.
 
-The main files are `src/game.js` (story, deaths, pacing), `src/monsters/` (creatures, and the hands and eyes in the walls), `src/fx/` (viewfinder, tape look, glitches), `src/puzzles/`, `src/arcade/`, `src/world/` (maze and lighting) and `src/audio/`.
+`tests/look.mjs` puts several views side by side (`tour`), makes film strips of an animation (`film`) and measures drawing cost (`cost`).
+
+The main files are `src/game.js` (story, deaths, pacing), `src/monsters/` (creatures, and the hands and eyes in the walls), `src/fx/` (viewfinder, tape look, glitches, film looks, torch shadows), `src/puzzles/`, `src/arcade/`, `src/world/` (maze and lighting) and `src/audio/`.
 
 See [CREDITS.md](CREDITS.md) for the model authors and what you may do with them.

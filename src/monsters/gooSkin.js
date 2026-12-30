@@ -4,17 +4,17 @@ import { LIGHTING, NOISE, shared, U } from '../core/gl.js';
 // The monster is not a mesh with bones. It is a list of capsules melted together by a smooth
 // union, and the GPU wraps a skin around whatever shape they currently make. Moving the capsules
 // is all it takes to pour a person into a puddle, or pull three people out of one.
-export const PRIMS = 32;
+export const PRIMS = 44;
 export const ID = {
   PELVIS: 0, BELLY: 1, CHEST: 2, SHOULDERS: 3, NECK: 4, SKULL: 5, JAW: 6, NOSE: 7,
-  UARM: 8, FARM: 10, PALM: 12, FINGER: 14, THIGH: 22, SHIN: 24, FOOT: 26, EXTRA: 28,
+  UARM: 8, FARM: 10, PALM: 12, FINGER: 14, THIGH: 22, SHIN: 24, FOOT: 26, EXTRA: 28, TIP: 32, THUMB: 40, // finger ends, then two pieces of thumb per hand
 };
 // rings around, rings along, cap rings, clothing region (0 skin, 1 shirt, 2 trousers, 3 shoes, 4 goo)
 const DETAIL = [];
 const set = (i, seg, len, cap, reg) => { DETAIL[i] = [seg, len, cap, reg]; };
 set(0, 18, 4, 5, 2); set(1, 18, 6, 4, 1); set(2, 20, 7, 5, 1); set(3, 16, 10, 4, 1); set(4, 12, 4, 3, 0); set(5, 40, 3, 15, 0); set(6, 18, 3, 6, 0); set(7, 10, 2, 4, 0);
 for (let s = 0; s < 2; s++) {
-  set(8 + s, 12, 8, 4, 1); set(10 + s, 12, 8, 4, 1); set(12 + s, 10, 3, 3, 0); for (let f = 0; f < 4; f++) set(14 + s * 4 + f, 7, 5, 2, 0);
+  set(8 + s, 12, 8, 4, 1); set(10 + s, 12, 8, 4, 1); set(12 + s, 10, 3, 3, 0); for (let f = 0; f < 4; f++) { set(14 + s * 4 + f, 7, 2, 2, 0); set(32 + s * 4 + f, 7, 3, 2, 0); } set(40 + s * 2, 7, 2, 2, 0); set(41 + s * 2, 7, 3, 2, 0);
   set(22 + s, 14, 8, 4, 2); set(24 + s, 12, 8, 4, 2); set(26 + s, 10, 3, 3, 3);
 }
 for (let k = 28; k < 32; k++) set(k, 9, 9, 3, 4);
@@ -62,22 +62,26 @@ uniform vec4 uA[NP],uB[NP]; uniform vec4 uHead; uniform vec3 uHeadF,uHeadU; unif
 varying vec3 vP,vN; varying vec4 vH; varying float vReg;
 ${NOISE}
 // distance and gradient of the melted-together capsules, in one pass
-vec4 field(vec3 p){
-  float sw=1e-9; vec3 g=vec3(0.); float k=1./uK;
+#define DIGIT(i) ((i>13&&i<22)||i>31)
+bool digit; int side; // fingers only melt into their own hand, and the body ignores them: otherwise ten small capsules swell the whole forearm
+vec4 field(vec3 p,float K){
+  float sw=1e-9; vec3 g=vec3(0.); float k=1./K;
   for(int i=0;i<NP;i++){
+    if(digit?!(DIGIT(i)||i==12+side):DIGIT(i)) continue;
     vec3 pa=p-uA[i].xyz, ba=uB[i].xyz-uA[i].xyz; float h=clamp(dot(pa,ba)/max(dot(ba,ba),1e-6),0.,1.);
     vec3 q=pa-ba*h; float l=max(length(q),1e-5); float w=exp(-clamp((l-mix(uA[i].w,uB[i].w,h))*k,-30.,40.)); sw+=w; g+=q*(w/l);
   }
-  return vec4(g/sw,-log(sw)*uK);
+  return vec4(g/sw,-log(sw)*K);
 }
 void main(){
   int i=int(par.x+.5); vec4 A=uA[i],B=uB[i]; vec3 ax=B.xyz-A.xyz; float L=length(ax); ax=L>1e-4?ax/L:vec3(0,1,0);
   vec3 ref=abs(dot(ax,uHeadF))>.92?uHeadU:uHeadF; vec3 s=normalize(cross(ref,ax)), t=cross(s,ax);
   vec3 d=s*position.x+ax*position.y+t*position.z;
   vec3 p=mix(A.xyz,B.xyz,par.y)+d*mix(A.w,B.w,par.y)*1.02;
+  digit=DIGIT(i); side=i>39?(i-40)/2:i>31?(i-32)/4:i>13?(i-14)/4:0; float K=uK*(digit?.24:i==12||i==13?.6:1.); // fingers stay fingers, everything else runs together
   vec4 f;
-  for(int k=0;k<3;k++){ f=field(p); p-=normalize(f.xyz+d*.02)*f.w*.92; }
-  f=field(p); vec3 n=normalize(f.xyz+d*.02);
+  for(int k=0;k<3;k++){ f=field(p,K); p-=normalize(f.xyz+d*.02)*f.w*.92; }
+  f=field(p,K); vec3 n=normalize(f.xyz+d*.02);
   // face: sockets and a mouth that opens far too wide, pressed into the skull
   vec3 hr=normalize(cross(uHeadU,uHeadF)), hp=(p-uHead.xyz)/uHead.w; vec3 h=vec3(dot(hp,hr),dot(hp,uHeadU),dot(hp,uHeadF));
   if(i>4&&i<8){
@@ -87,11 +91,11 @@ void main(){
   }
   vH=vec4(h,(i>4&&i<8)?1.:0.);
   // liquid: slow swells, running ripples and strings dripping from every underside
-  float live=1.-uDisguise*.92; float T=uTime+uSeed*13.;
+  float live=(1.-uDisguise*.92)*(digit?.12:1.); float T=uTime+uSeed*13.;
   float w0=vnoise(vec3(p.x*7.,p.y*5.+T*.9,p.z*7.)+uSeed), w1=vnoise(vec3(p.x*19.,p.y*9.+T*1.7,p.z*19.));
   p+=n*((w0-.5)*1.6+(w1-.5)*.7)*uRipple*live*(1.+uHit*4.);
   float str=smoothstep(.62,.95,vnoise(vec3(p.x*17.,floor(T*.35+vnoise(p*3.)),p.z*17.)))*smoothstep(.1,-.6,n.y);
-  p.y-=str*uDrip*live*.16*(.4+.6*fract(T*.35+w0)); p.y=max(p.y,.006*uFloor);
+  p.y-=str*uDrip*live*.11*(.4+.6*fract(T*.35+w0)); p.y=max(p.y,.006*uFloor);
   p.xz+=(h13(vec3(floor(p.y*22.),uGlitchT*50.,uSeed))-.5)*uGlitch*((i>3&&i<8)?.012:.13);
   vP=p; vN=n; vReg=par.z; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); if(uFront>.5) gl_Position.z=gl_Position.z*.01-gl_Position.w*.99; // the thing that kills you is never hidden by a wall
 }`;

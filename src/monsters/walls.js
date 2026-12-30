@@ -4,7 +4,7 @@ import { SKIN } from '../world/level.js';
 import { idx, lineOfSight, Z } from '../world/map.js';
 
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion, { sin, cos, min, max, random, hypot, PI, floor } = Math;
-const v = new V3(), w = new V3(), u = new V3(), q = new Q4(), q2 = new Q4(), UP = new V3(0, 1, 0), OUT = new V3(0, 0, 1), rnd = (a, b) => a + random() * (b - a), ease = (x) => x * x * (3 - 2 * x);
+const v2 = new V3(), v = new V3(), w = new V3(), u = new V3(), q = new Q4(), q2 = new Q4(), UP = new V3(0, 1, 0), OUT = new V3(0, 0, 1), rnd = (a, b) => a + random() * (b - a), ease = (x) => x * x * (3 - 2 * x);
 export const ARM = 0.86; // metres from shoulder to fingertip
 
 class Eye {
@@ -12,7 +12,7 @@ class Eye {
   sleep() { this.e = 0; this.wantE = 0; this.o = 0; this.wantO = 0; this.pupil = 0.4; this.wantP = 0.4; this.red = rnd(0, 0.5); this.blink = 0; this.next = 0; this.delay = 0; this.out.set(0, 0, 0); this.wantOut.set(0, 0, 0); }
 }
 class Arm {
-  constructor(lx, ly, scale = ARM) { this.lx = lx; this.ly = ly; this.scale = scale; this.skin = (random() * 12) | 0; this.a = (random() * 12) | 0; this.b = (random() * 12) | 0; this.t = random(); this.rate = 1; this.seed = rnd(0, 60); this.roll = rnd(0, 6.28); this.ext = 0; this.want = 0; this.speed = 1; this.dir = new V3(0, 0, 1); this.aim = new V3(0, 0, 1); this.hurt = 0; this.cool = 0; this.delay = 0; this.bx = 0; this.bz = 0; this.front = 0; this.tip = new V3(); this.hole = new Eye(lx, ly, 0.088 * scale / ARM * rnd(0.95, 1.25), true); }
+  constructor(lx, ly, scale = ARM) { this.lx = lx; this.ly = ly; this.scale = scale; this.skin = (random() * 12) | 0; this.a = (random() * 12) | 0; this.b = (random() * 12) | 0; this.t = random(); this.rate = 1; this.seed = rnd(0, 60); this.roll = rnd(0, 6.28); this.ext = 0; this.want = 0; this.speed = 1; this.dir = new V3(0, 0, 1); this.aim = new V3(0, 0, 1); this.hurt = 0; this.cool = 0; this.delay = 0; this.bx = 0; this.bz = 0; this.vx = 0; this.vz = 0; this.was = new V3(0, 0, 1); this.mode = 'reach'; this.modeT = rnd(1, 5); this.wind = 0; this.snap = 0; this.armed = false; this.front = 0; this.tip = new V3(); this.hole = new Eye(lx, ly, 0.088 * scale / ARM * rnd(0.95, 1.25), true); }
 }
 
 /** Everything that grows out of the walls: eyes that watch you, hands that want you. */
@@ -112,7 +112,8 @@ export class Walls {
     const g = this.g, P = g.player, h = P.head, A = g.audio, held = this.held?.o === o, escape = g.phase === 'escape', reach = o.kind === 'nest' ? 5.4 : o.gate ? 10 : 5;
     if (o.state === 'asleep' || (o.arms.length && !o.eyes.length && o.state === 'asleep')) { const go = o.los && g.phase !== 'intro' && g.phase !== 'menu' && (escape ? o.d < 8 : o.ambush ? o.d < 1.75 : o.d < reach); if (go) { o.state = 'grope'; o.t = 0; o.arms.forEach((a, k) => { a.delay = o.ambush ? k * 0.09 : k * 0.22 + random() * 0.3; a.speed = o.ambush || escape ? 6 : rnd(0.7, 1.3); a.torn = false; }); if (o.ambush && !P.safe) { g.glitch(0.5); A.play('sting', { vol: 0.5 }); g.input.haptic(0, 0.8, 120); g.input.haptic(1, 0.8, 120); } } }
     const live = o.kind === 'nest' ? o.arms[0].torn !== undefined && o.state !== 'asleep' : o.state === 'grope'; if (o.slam !== undefined) { o.slam -= dt; if (o.slam < -1.2) o.gone = true; }
-    const aggr = 1 + g.aggr * 0.12, wake = live && (o.d < reach + 2.5 || escape); let any = false; w.set(h.x, h.y - 0.36, h.z); const mapR = o.kind === 'nest' ? ease(min(1, max(0, (o.nt = (o.nt || 0) + (wake ? dt : -dt) * 1) - 1.4) / 1.5)) : 0; if (o.nt < 0) o.nt = 0; if (o.nt > 4) o.nt = 4;
+    const aggr = 1 + g.aggr * 0.12, wake = live && (o.d < reach + 2.5 || escape); let any = false; this.dt = dt; o.hush = (o.hush || 0) + ((P.still && o.d < 4.2 ? 1 : 0) - (o.hush || 0)) * min(1, dt * (P.still ? 1.6 : 7)); // they feel you move; stand still and they stop to listen
+    w.set(h.x, h.y - 0.36, h.z); const mapR = o.kind === 'nest' ? ease(min(1, max(0, (o.nt = (o.nt || 0) + (wake ? dt : -dt) * 1) - 1.4) / 1.5)) : 0; if (o.nt < 0) o.nt = 0; if (o.nt > 4) o.nt = 4;
     for (const a of o.arms) {
       a.hurt = max(0, a.hurt - dt * 0.9); a.cool = max(0, a.cool - dt); a.delay -= dt; this.at(o, a.lx, a.ly, 0, v); u.copy(w).sub(v); const far = u.length(); this.toLocal(o, u).divideScalar(far || 1);
       // light on a hand makes it curl back into the wall
@@ -121,27 +122,37 @@ export class Walls {
       if (o.slam !== undefined) { on = o.slam > 0; a.aim.set(u.x, u.y, u.z); a.aim.x += (a.lx < 0 ? -1 : 1) * 0.35 + sin(T * 21 + s) * 0.12; a.aim.y += sin(T * 17 + s) * 0.1 + 0.12; ext = on ? min(1, max(0.35, (far - 0.3) / a.scale)) : 0; if (!on) a.speed = 3; }
       else if (held) { on = true; a.aim.copy(u); a.aim.x += sin(T * 9 + s) * 0.08; ext = min(1.06, max(0.4, far / a.scale)); a.speed = 5; }
       else if (o.kind === 'nest') { const close = 1 - mapR; a.aim.set(cos(a.ring) * (0.8 * mapR - 1.15 * close) + sin(T * 1.3 + s) * 0.18, sin(a.ring) * (0.8 * mapR - 1.15 * close) + cos(T * 1.1 + s) * 0.18, 0.62 + close * 0.35); ext = 0.72 + 0.2 * mapR + 0.06 * sin(T * 2 + s); if (mapR > 0.9 && far < 1.9) { a.aim.lerp(u, 0.75); ext = 1; } }
-      else { const pull = max(0, min(1, (3.8 - far) / 1.6)), lunge = max(0, min(1, (1.7 - far) / 0.6)); a.aim.set(sin(T * 0.83 + s) * 0.5 + sin(T * 2.1 + s * 2) * 0.16, 0.05 + sin(T * 0.67 + s * 1.7) * 0.42, 1); a.aim.normalize().lerp(u, pull * 0.85); ext = 0.78 + 0.1 * sin(T * 1.4 + s) + lunge * 0.14; a.rate = 0.9 + pull * 2.4; }
-      a.want = on ? ext : 0; const rate = a.hurt > 0.2 ? 5 : a.speed * (a.want > a.ext ? 1 : 1.6) * aggr; a.ext += max(-rate * dt, min(rate * dt, a.want - a.ext)); if (a.ext < 0.01 && !on) { a.hole.wantE = 0; } if (on && !a.torn) { a.torn = true; if (a.speed < 5) A.play('tear', { pos: v, vol: 0.55, rate: rnd(0.8, 1.2) }); }
+      else {
+        const pull = max(0, min(1, (3.8 - far) / 1.6)), lunge = max(0, min(1, (1.7 - far) / 0.6)), hush = o.hush * (1 - lunge * 0.6), loud = 1 - hush * 0.8; a.tt = (a.tt || 0) + dt * loud; const Q = a.tt;
+        a.modeT -= dt; if (a.modeT <= 0) { a.mode = a.mode === 'reach' && random() < 0.55 ? 'feel' : 'reach'; a.modeT = a.mode === 'feel' ? rnd(1.8, 3.6) : rnd(2.5, 6); }
+        if (a.mode === 'feel' && pull < 0.6) { const g = Q * 0.9 + s, pat = max(0, sin(Q * 5.2 + s)) ** 3; a.aim.set(cos(g) * 1.1, sin(g * 0.8 + 1) * 0.8 - 0.15, 0.3 + pat * 0.22); ext = 0.84; a.rate = 1.1; } // pats its way along the wallpaper
+        else { a.aim.set(sin(Q * 0.83 + s) * 0.5 + sin(Q * 2.1 + s * 2) * 0.16, 0.05 + sin(Q * 0.67 + s * 1.7) * 0.42, 1); a.aim.normalize().lerp(u, pull * 0.85); ext = 0.78 + 0.1 * sin(Q * 1.4 + s) + lunge * 0.14; a.rate = 0.9 + pull * 1.9; }
+        a.rate *= loud; if (far > 2.4) a.armed = false; if (lunge > 0.1 && !a.armed && on) { a.armed = true; a.wind = 0.2; } // draws back, then strikes
+        if (a.wind > 0) { a.wind -= dt; ext *= 0.7; if (a.wind <= 0) a.snap = 0.45; } a.snap = max(0, a.snap - dt);
+      }
+      a.want = on ? ext : 0; const rate = a.hurt > 0.2 ? 5 : a.snap > 0 ? 5.5 : a.wind > 0 ? 2.6 : a.speed * (a.want > a.ext ? 1 : 1.6) * aggr; a.ext += max(-rate * dt, min(rate * dt, a.want - a.ext)); if (a.ext < 0.01 && !on) { a.hole.wantE = 0; } if (on && !a.torn) { a.torn = true; if (a.speed < 5) A.play('tear', { pos: v, vol: 0.55, rate: rnd(0.8, 1.2) }); }
       const H = a.hole; H.wantE = a.ext > 0.02 || on ? 1 : 0; H.e += max(-dt * 1.2, min(dt * max(2.5, a.speed * 3), H.wantE - H.e)); H.wantO = a.ext > 0.05 ? 1.12 : 0; H.o += (H.wantO - H.o) * min(1, dt * 9); if (H.e > 0.01) { any = true; this.draw(o, H); } else if (!on) a.torn = false;
       if (a.ext <= 0.01) continue; any = true;
-      if (a.aim.z < 0.35) a.aim.z = 0.35; a.aim.normalize(); const calm = min(1, a.ext * 1.6); if (calm < 1) a.aim.lerp(OUT, 1 - calm).normalize(); a.dir.lerp(a.aim, min(1, dt * (held || a.speed > 5 ? 11 : 3.4))).normalize();
-      a.t += dt * a.rate * (a.hurt > 0.3 ? 4 : 1); if (a.t >= 1) { a.t = 0; a.a = a.b; a.b = (random() * 12) | 0; if (!held && a.want > 0.9 && random() < 0.25) A.play('creak', { pos: a.tip, vol: 0.28, rate: rnd(1.6, 2.6) }); }
+      if (a.aim.z < 0.35) a.aim.z = 0.35; a.aim.normalize(); const calm = min(1, a.ext * 1.6); if (calm < 1) a.aim.lerp(OUT, 1 - calm).normalize(); a.dir.lerp(a.aim, min(1, dt * (held || a.speed > 5 || a.snap > 0 ? 11 : 3.4))).normalize();
+      a.t += dt * a.rate * (a.hurt > 0.3 ? 4 : 1); if (a.t >= 1) { a.t = 0; a.a = a.b; a.b = this.pick(a); if (!held && a.want > 0.9 && random() < 0.25) A.play('creak', { pos: a.tip, vol: 0.28, rate: rnd(1.6, 2.6) }); }
       this.pose(o, a, v); if (!held) this.touch(o, a);
     }
     if (o.kind !== 'nest' && !any && o.state === 'grope' && (o.d > reach + 3 || (o.ambush && o.t > 3))) { o.state = 'asleep'; o.t = 0; if (o.ambush) { o.ambush = false; } }
   }
+  /** The next pose is usually a close one, so fingers flex instead of smearing across; now and then the whole hand convulses. */
+  pick(a) { const N = this.armSkin.next[a.a], wild = random() < 0.12; if (wild) a.t = 0.35; return N[wild ? (random() * N.length) | 0 : (random() * 5) | 0]; }
   /** Turns the arm so its palm (which is not straight above the shoulder) points along `dir`. */
   pose(o, a, base) {
-    const S = this.armSkin, k = ease(a.t), pa = S.palms[a.a], pb = S.palms[a.b]; u.copy(pa).lerp(pb, k); u.x += a.bx * u.y * u.y; u.z += a.bz * u.y * u.y; const len = u.length(); w.copy(u).divideScalar(len); q.setFromUnitVectors(w, a.dir); q2.setFromAxisAngle(a.dir, a.roll); q.premultiply(q2); q2.setFromAxisAngle(UP, o.r); q.premultiply(q2);
-    a.tip.copy(u); a.tip.y -= (1 - a.ext) * 1.1; a.tip.applyQuaternion(q).multiplyScalar(a.scale).add(base); a.bx += (sin(this.t * 1.1 + a.seed) * 0.16 - a.bx) * 0.05; a.bz += (cos(this.t * 0.9 + a.seed) * 0.16 - a.bz) * 0.05;
-    S.put({ iPos: [base.x, base.y, base.z, a.scale], iQuat: [q.x, q.y, q.z, q.w], iPose: [a.a, a.b, k, a.skin], iLook: [a.ext, a.hurt, a.seed, a.front], iBend: [a.bx, a.bz, o.s, o.c] }); w.set(this.g.player.head.x, this.g.player.head.y - 0.36, this.g.player.head.z);
+    const S = this.armSkin, k = ease(min(1, max(0, a.t * 1.5 - 0.42))), pa = S.palms[a.a], pb = S.palms[a.b]; u.copy(pa).lerp(pb, k); u.x += a.bx * u.y * u.y; u.z += a.bz * u.y * u.y; const len = u.length(); w.copy(u).divideScalar(len); q.setFromUnitVectors(w, a.dir); q2.setFromAxisAngle(a.dir, a.roll); q.premultiply(q2); q2.setFromAxisAngle(UP, o.r); q.premultiply(q2);
+    a.tip.copy(u); a.tip.y -= (1 - a.ext) * 1.1; a.tip.applyQuaternion(q).multiplyScalar(a.scale).add(base); // the arm is a whip: when the shoulder turns, the hand is dragged behind and swings past
+    const dt = this.dt || 1 / 72, D = v2.copy(a.dir).sub(a.was).divideScalar(max(dt, 0.004)); a.was.copy(a.dir); if (D.length() > 30) D.set(0, 0, 0); D.applyAxisAngle(UP, o.r).applyQuaternion(q2.copy(q).invert()); const lim = (n) => max(-0.34, min(0.34, n)), wx = lim(-D.x * 0.085) + sin(this.t * 1.1 + a.seed) * 0.12, wz = lim(-D.z * 0.085) + cos(this.t * 0.9 + a.seed) * 0.12; for (let i = 0, h = dt / 2; i < 2; i++) { a.vx += ((wx - a.bx) * 95 - a.vx * 8.5) * h; a.bx += a.vx * h; a.vz += ((wz - a.bz) * 95 - a.vz * 8.5) * h; a.bz += a.vz * h; }
+    S.put({ iPos: [base.x, base.y, base.z, a.scale], iQuat: [q.x, q.y, q.z, q.w], iPose: [a.a, a.b, min(1, a.t), a.skin], iLook: [a.ext, a.hurt, a.seed, a.front], iBend: [a.bx, a.bz, o.s, o.c] }); w.set(this.g.player.head.x, this.g.player.head.y - 0.36, this.g.player.head.z);
   }
   touch(o, a) { const g = this.g, h = g.player.head; if (this.held || this.grabCd > 0 || o.slam !== undefined || a.ext < 0.6 || a.hurt > 0.1 || g.cab || g.player.safe || (g.phase !== 'explore' && g.phase !== 'escape') || g.player.frozen) return; if (a.tip.y < h.y + 0.15 && a.tip.y > h.y - 1.35 && hypot(a.tip.x - h.x, a.tip.z - h.z) < 0.23) this.grab(o, a); }
 
   /** The death: arms close over the lens from every side. */
   engulf(t, F) {
-    this.eyeSkin.begin(); this.armSkin.begin(); if (!this.ring) this.ring = Array.from({ length: 14 }, (_, k) => { const a = new Arm(0, 0, 0.66); a.ring = (k / 14) * 2 * PI + rnd(-0.15, 0.15); a.delay = random() * 0.35; a.front = 1; a.rate = 5; return a; }); const r = Math.atan2(F.x, F.z), o = { r, s: sin(r), c: cos(r), x: F.hx, z: F.hz }; this.t += 1 / 72;
+    this.eyeSkin.begin(); this.armSkin.begin(); if (!this.ring) this.ring = Array.from({ length: 14 }, (_, k) => { const a = new Arm(0, 0, 0.66); a.ring = (k / 14) * 2 * PI + rnd(-0.15, 0.15); a.delay = random() * 0.35; a.front = 1; a.rate = 5; return a; }); const r = Math.atan2(F.x, F.z), o = { r, s: sin(r), c: cos(r), x: F.hx, z: F.hz }; this.t += 1 / 72; this.dt = 1 / 72;
     for (const a of this.ring) { const k = min(1, max(0, (t - a.delay) * 3.2)); if (k <= 0) continue; a.ext = 0.25 + 0.75 * ease(k); a.t += 0.045; if (a.t >= 1) { a.t = 0; a.a = a.b; a.b = (random() * 12) | 0; } const x = cos(a.ring), y = sin(a.ring), d = 0.86 - 0.3 * ease(min(1, t / 1.1)); a.dir.set(-x, -y, 0.06 - 0.12 * k).normalize(); this.at(o, x * 0.74, F.hy + y * 0.68, d, v); this.pose(o, a, v); }
     this.eyeSkin.end(); this.armSkin.end();
   }

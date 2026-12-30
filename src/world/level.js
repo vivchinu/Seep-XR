@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { generateMap, bakeLight, bfs, rng, idx, roomBounds, cellCenter, N, Z, CELLS, VOL_W, VOL_H, NOPATH } from './map.js';
+import { generateMap, bake, occlusion, OCC_W, bfs, rng, idx, roomBounds, cellCenter, N, Z, CELLS, VOL_W, VOL_H, NOPATH } from './map.js';
 import { Builder, L } from './builder.js';
 import { SIZE } from '../core/textures.js';
 import { worldMaterial, waterMaterial } from '../core/materials.js';
@@ -23,11 +23,15 @@ export const SKIN = {
   [Z.LIFT]: [[L.RUST, [0.9, 0.9, 0.95]], [L.RUST, [0.5, 0.5, 0.5]], [L.PAINT, [0.2, 0.2, 0.22]]],
 };
 const GPX = 4; // goo map texels per metre
+// trims along the foot and the top of the walls: [height, thickness, layer, tint]
+const FOOT = { [Z.HALL]: [0.095, 0.016, L.PAINT, [0.17, 0.115, 0.065]], [Z.ARCADE]: [0.11, 0.012, L.RUBBER, [0.018, 0.016, 0.022]], [Z.START]: [0.1, 0.012, L.RUBBER, [0.035, 0.034, 0.032]], [Z.BREAKER]: [0.1, 0.012, L.RUBBER, [0.03, 0.028, 0.026]] };
+const TOP = { [Z.HALL]: 1, [Z.START]: 1, [Z.SAFE]: 1, [Z.ARCADE]: 1 }; // the metal angle a tile ceiling rests on
+const TILE = 0.6; // ceiling tiles
 
 export class Level {
   constructor(scene, seed) {
     this.scene = scene; this.group = new THREE.Group(); scene.add(this.group);
-    this.map = generateMap(seed); this.R = rng(seed ^ 0x5eed);
+    this.seed = seed; this.map = generateMap(seed); this.R = rng(seed ^ 0x5eed);
     this.code = Array.from({ length: 4 }, () => 1 + ((this.R() * 9) | 0)); this.boxes = []; this.blocked = new Uint8Array(N * N);
     this.zoneGain = new Float32Array(12).fill(1); this.zoneGain[Z.ARCADE] = 0.28; // arcade is dark until the power is on
     this.pulse = { field: this.map.distSource, amp: 1, tint: null };
@@ -40,8 +44,9 @@ export class Level {
 
   // ---- lighting ----
   buildLight() {
-    const t = new THREE.Data3DTexture(bakeLight(this.map), VOL_W, VOL_W, VOL_H);
+    const { light, dir } = bake(this.map), t = new THREE.Data3DTexture(light, VOL_W, VOL_W, VOL_H);
     t.format = THREE.RGBAFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; U.uVol.value = t;
+    const w = new THREE.DataTexture(dir, VOL_W, VOL_W); w.minFilter = w.magFilter = THREE.LinearFilter; w.needsUpdate = true; U.uDir.value = w;
     this.gain = new Uint8Array(N * N * 4).fill(128);
     this.gainTex = new THREE.DataTexture(this.gain, N, N); this.gainTex.minFilter = this.gainTex.magFilter = THREE.LinearFilter; this.gainTex.needsUpdate = true; U.uGain.value = this.gainTex;
     this.lampState = this.map.lamps.map((l, i) => ({ v: 1, t: 1, next: (i * 0.37) % 3, seed: i * 12.9898 }));
@@ -104,7 +109,7 @@ export class Level {
     this.gooT += dt; if (this.gooDirty && this.gooT > 0.1) { this.flushGoo(this.gooT); this.gooT = 0; }
   }
   lightAt(x, z) { return this.gain[idx(x | 0, z | 0) * 4] / 255; }
-  cull(cam) { for (const m of this.chunkMeshes) { const s = m.geometry.boundingSphere; m.visible = Math.hypot(s.center.x - cam.x, s.center.z - cam.z) - s.radius < 34; } }
+  cull(cam) { for (const m of this.chunkMeshes) { const s = m.geometry.boundingSphere; m.visible = Math.hypot(s.center.x - cam.x, s.center.z - cam.z) - s.radius < 34; } for (const m of this.fineMeshes) { const s = m.geometry.boundingSphere; m.visible = Math.hypot(s.center.x - cam.x, s.center.z - cam.z) - s.radius < 9; } }
 
   // ---- collision ----
   solid(x0, z0, x1, z1, h = 1, block = true) {
@@ -129,13 +134,23 @@ export class Level {
       const [ly, col] = SKIN[zn][0], S = SIZE[ly], u0 = (Math.abs(ax - bx) > Math.abs(az - bz) ? ax : az) / S, du = 1 / S, sg = bx > ax || bz > az ? 1 : -1, n = Math.max(1, Math.round((y1 - y0) / 0.9));
       for (let k = 0; k < n; k++) { const a = y0 + ((y1 - y0) * k) / n, c = y0 + ((y1 - y0) * (k + 1)) / n; b.poly([[ax, a, az], [bx, a, bz], [bx, c, bz], [ax, c, az]], [[u0, a / S], [u0 + sg * du, a / S], [u0 + sg * du, c / S], [u0, c / S]], ly, col); }
     };
-    b.place();
+    const trim = (ax, az, bx, bz, k, n, h, zn) => {
+      const tx = bx - ax, tz = bz - az, s = k - n, ix = s === 1 ? 1 : s === -1 ? -1 : 0, iz = s === N ? 1 : s === -N ? -1 : 0, t = tx + tz * N; // i points into the room
+      const strip = (y0, y1, d, layer, col, foot) => {
+        const e0 = open[k - t] && open[n - t] ? d : 0, e1 = open[k + t] && open[n + t] ? d : 0; // run past outer corners so they close
+        const x0 = ax + ix * d - tx * e0, z0 = az + iz * d - tz * e0, x1 = bx + ix * d + tx * e1, z1 = bz + iz * d + tz * e1, S = SIZE[layer], u0 = (tx ? ax : az) / S, u1 = u0 + 1 / S; b.poly([[x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0]], [[u0, 0], [u1, 0], [u1, (y1 - y0) / S], [u0, (y1 - y0) / S]], layer, col);
+        if (foot) b.poly([[x0, y1, z0], [x1, y1, z1], [bx, y1 + d * 0.8, bz], [ax, y1 + d * 0.8, az]], [[u0, 0], [u1, 0], [u1, 0.02], [u0, 0.02]], layer, col.map((v) => v * 1.25)); else b.poly([[ax, y0, az], [bx, y0, bz], [x1, y0, z1], [x0, y0, z0]], [[u0, 0], [u1, 0], [u1, 0.02], [u0, 0.02]], layer, col);
+      };
+      const f = FOOT[zn]; if (f) strip(0, f[0], f[1], f[2], f[3], true); if (TOP[zn]) strip(h - 0.022, h, 0.02, L.PAINT, [0.42, 0.4, 0.35], false);
+    };
+    const holes = this.pickHoles(); b.place();
     for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) {
       const k = idx(i, j); if (!open[k]) continue; const zn = zone[k], h = ceil[k], [, [fl, fc], [cl, cc]] = SKIN[zn], fs = SIZE[fl], cs = SIZE[cl];
       b.poly([[i, 0, j + 1], [i + 1, 0, j + 1], [i + 1, 0, j], [i, 0, j]], [[i / fs, -(j + 1) / fs], [(i + 1) / fs, -(j + 1) / fs], [(i + 1) / fs, -j / fs], [i / fs, -j / fs]], fl, fc);
-      b.poly([[i, h, j], [i + 1, h, j], [i + 1, h, j + 1], [i, h, j + 1]], [[i / cs, j / cs], [(i + 1) / cs, j / cs], [(i + 1) / cs, (j + 1) / cs], [i / cs, (j + 1) / cs]], cl, cc);
+      const lid = (x0, z0, x1, z1) => { if (x1 - x0 > 1e-4 && z1 - z0 > 1e-4) b.poly([[x0, h, z0], [x1, h, z0], [x1, h, z1], [x0, h, z1]], [[x0 / cs, z0 / cs], [x1 / cs, z0 / cs], [x1 / cs, z1 / cs], [x0 / cs, z1 / cs]], cl, cc); }, o = holes.get(k);
+      if (o) { lid(i, j, i + 1, o.z); lid(i, o.z + TILE, i + 1, j + 1); lid(i, o.z, o.x, o.z + TILE); lid(o.x + TILE, o.z, i + 1, o.z + TILE); } else lid(i, j, i + 1, j + 1);
       for (const [n, ax, az, bx, bz] of [[k - N, i, j, i + 1, j], [k + N, i + 1, j + 1, i, j + 1], [k - 1, i, j + 1, i, j], [k + 1, i + 1, j, i + 1, j + 1]]) {
-        if (!open[n]) wall(ax, az, bx, bz, 0, h, zn); else if (ceil[n] < h - 0.01) wall(ax, az, bx, bz, ceil[n], h, zn);
+        if (!open[n]) { wall(ax, az, bx, bz, 0, h, zn); trim(ax, az, bx, bz, k, n, h, zn); } else if (ceil[n] < h - 0.01) wall(ax, az, bx, bz, ceil[n], h, zn);
       }
     }
     for (const l of lamps) if (l.kind !== 'exit') { b.place(l.x, l.y + 0.05, l.z, l.kind === 'panel' && ((l.x + l.z) | 0) % 2 ? Math.PI / 2 : 0); P.lampBody(b, l); }
@@ -148,9 +163,52 @@ export class Level {
       for (const f of [1, -1]) s.board(out(d, f) ? NAME[d.room] : 'HALLS', d.x + (d.horiz ? f * 0.585 : 0), 2.44, d.z + (d.horiz ? 0 : f * 0.585), ry + (f < 0 ? Math.PI : 0), 1.5, safe ? '#dff6ff' : '#ff2a14', safe ? 1.3 : 1.7);
     }
     s.board('THE SOURCE', gate.x, 2.64, gate.z + 0.52, 0, 0.9, '#ff1206', 3);
-    this.rooms(b, s); this.clutter(b, s);
-    this.chunkMeshes = b.meshes(this.material); this.group.add(...this.chunkMeshes); this.group.add(s.mesh());
+    this.rooms(b, s); this.clutter(b, s); const fine = new Builder(12); this.dressing(b, fine, holes);
+    const o = new THREE.DataTexture(occlusion(this.map, this.boxes), OCC_W, OCC_W); o.minFilter = o.magFilter = THREE.LinearFilter; o.needsUpdate = true; U.uOcc.value = o;
+    this.chunkMeshes = b.meshes(this.material); this.fineMeshes = fine.meshes(this.material); this.group.add(...this.chunkMeshes, ...this.fineMeshes); this.group.add(s.mesh());
     const d = roomBounds('DRAIN'), water = new THREE.Mesh(new THREE.PlaneGeometry(d.x1 - d.x0, d.z1 - d.z0).rotateX(-Math.PI / 2), (this.water = waterMaterial())); water.position.set((d.x0 + d.x1) / 2, 0.2, (d.z0 + d.z1) / 2); this.group.add(water);
+  }
+
+  /** Ceiling tiles that have come down: one 60 cm square wholly inside a floor tile, away from lamps. */
+  pickHoles() {
+    const { open, zone, lamps } = this.map, R = rng(this.seed ^ 0x7113), out = new Map(), pool = [];
+    for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { const k = idx(i, j); if (zone[k] !== Z.HALL || !open[k]) continue; const x = Math.ceil(i / TILE - 1e-6) * TILE, z = Math.ceil(j / TILE - 1e-6) * TILE; if (x + TILE > i + 1.0001 || z + TILE > j + 1.0001) continue; if (lamps.every((l) => Math.hypot(l.x - x - 0.3, l.z - z - 0.3) > 1.25)) pool.push({ k, x: Math.max(i, x), z: Math.max(j, z), h: this.map.ceil[k] }); }
+    while (pool.length && out.size < 26) { const o = pool.splice((R() * pool.length) | 0, 1)[0]; if ([...out.values()].every((q) => Math.hypot(q.x - o.x, q.z - o.z) > 4.5)) out.set(o.k, o); }
+    return out;
+  }
+
+  /** The things nobody notices until they are missing. */
+  dressing(big, b, holes) {
+    const R = this.R, { lamps, zone, open } = this.map, PI = Math.PI, DARK = [0.16, 0.15, 0.14], flat = { goo: 0 };
+    const wire = (x, y, z, len, bend, r = 0.007, col = [0.03, 0.03, 0.032]) => { let p = [x, y, z], a = R() * 6.28; for (let k = 1; k <= 5; k++) { const t = k / 5, q = [x + Math.cos(a) * bend * t * t, y - len * t, z + Math.sin(a) * bend * t * t]; b.tube(p, q, r, L.RUBBER, col, { caps: k === 5, goo: 0 }, 5); p = q; } };
+    for (const o of holes.values()) { // a missing tile: bare slab, ducts and cables above, the tile itself on the floor below
+      const { x, z, h } = o, T = TILE, H = 0.62, y1 = h + H, C = L.CONCRETE; b.place(); big.place();
+      big.quad([x, h, z], [x, h, z + T], [x, y1, z + T], [x, y1, z], C, DARK, flat); big.quad([x + T, h, z + T], [x + T, h, z], [x + T, y1, z], [x + T, y1, z + T], C, DARK, flat); big.quad([x + T, h, z], [x, h, z], [x, y1, z], [x + T, y1, z], C, DARK, flat); big.quad([x, h, z + T], [x + T, h, z + T], [x + T, y1, z + T], [x, y1, z + T], C, DARK, flat);
+      big.quad([x, y1, z], [x + T, y1, z], [x + T, y1, z + T], [x, y1, z + T], C, [0.24, 0.22, 0.21], flat);
+      for (const [cx, cz, w, d] of [[x + T / 2, z, T, 0.024], [x + T / 2, z + T, T, 0.024], [x, z + T / 2, 0.024, T], [x + T, z + T / 2, 0.024, T]]) b.box(cx, h, cz, w, 0.03, d, L.PAINT, [0.42, 0.4, 0.35], flat);
+      const along = R() < 0.5, c = 0.18 + R() * 0.24; b.tube(along ? [x, h + 0.42, z + c] : [x + c, h + 0.42, z], along ? [x + T, h + 0.42, z + c] : [x + c, h + 0.42, z + T], 0.075, L.RUST, [0.8, 0.8, 0.8], { caps: false, goo: 0 }, 9);
+      for (let k = 0, n = 1 + ((R() * 4) | 0); k < n; k++) wire(x + 0.12 + R() * 0.36, h + 0.3, z + 0.12 + R() * 0.36, 0.5 + R() * 0.65, (R() - 0.5) * 0.3, 0.005 + R() * 0.005, R() < 0.2 ? [0.35, 0.03, 0.02] : undefined);
+      const a = R() * 6.28, fx = x + 0.3 + (R() - 0.5) * 0.3, fz = z + 0.3 + (R() - 0.5) * 0.3, W = [0.62, 0.59, 0.52]; if (R() < 0.6) { b.place(fx, 0.012, fz, a); b.box(0, 0.004, 0, 0.56, 0.018, 0.56, L.CEILING, W); }
+      for (let k = 0; k < 9; k++) { const s = 0.03 + R() * 0.1; b.place(fx + (R() - 0.5) * 1.1, s * 0.12, fz + (R() - 0.5) * 1.1, R() * 6.28); if (open[idx(b.m.elements[12] | 0, b.m.elements[14] | 0)]) b.box(0, 0, 0, s, s * 0.35, s * (0.5 + R() * 0.7), L.CEILING, W); }
+    }
+    const spots = []; for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) if (zone[idx(i, j)] === Z.HALL && !holes.has(idx(i, j))) spots.push([i, j]);
+    const any = () => spots[(R() * spots.length) | 0];
+    for (let k = 0, n = 0; k < 200 && n < 20; k++) { // air vents, sitting in the ceiling grid
+      const [i, j] = any(), x = Math.ceil(i / TILE - 1e-6) * TILE, z = Math.ceil(j / TILE - 1e-6) * TILE; if (x + TILE > i + 1.0001 || z + TILE > j + 1.0001 || lamps.some((l) => Math.hypot(l.x - x - 0.3, l.z - z - 0.3) < 1.3)) continue; n++;
+      const h = this.map.ceil[idx(i, j)], P1 = [0.36, 0.35, 0.31]; b.place(x + 0.3, h, z + 0.3, R() < 0.5 ? PI / 2 : 0); b.quad([-0.27, -0.004, -0.27], [0.27, -0.004, -0.27], [0.27, -0.004, 0.27], [-0.27, -0.004, 0.27], L.RUBBER, [0.006, 0.006, 0.006], flat);
+      for (const [cx, cz, w, d] of [[0, -0.28, 0.6, 0.04], [0, 0.28, 0.6, 0.04], [-0.28, 0, 0.04, 0.52], [0.28, 0, 0.04, 0.52]]) b.box(cx, -0.008, cz, w, 0.02, d, L.PAINT, P1, flat); for (let q = 0; q < 8; q++) { const c = -0.23 + q * 0.066; b.quad([-0.26, -0.022, c + 0.03], [-0.26, -0.004, c - 0.012], [0.26, -0.004, c - 0.012], [0.26, -0.022, c + 0.03], L.PAINT, P1, flat); }
+    }
+    for (let k = 0; k < 14; k++) { const [i, j] = any(); b.place(i + 0.5, this.map.ceil[idx(i, j)], j + 0.5); if (lamps.some((l) => Math.hypot(l.x - i - 0.5, l.z - j - 0.5) < 1)) continue; b.tube([0, 0.004, 0], [0, -0.012, 0], 0.045, L.PAINT, [0.4, 0.38, 0.33], flat, 10); b.tube([0, -0.012, 0], [0, -0.055, 0], 0.012, L.RUST, [0.9, 0.7, 0.5], flat, 6); b.tube([0, -0.055, 0], [0, -0.06, 0], 0.026, L.RUST, [0.9, 0.7, 0.5], flat, 8); } // sprinklers
+    const face = (d) => { const f = this.faces.pop(); return f && [f[0] + Math.sin(f[2]) * d, f[1] + Math.cos(f[2]) * d, f[2]]; };
+    for (let k = 0; k < 34; k++) { const f = face(0.004); if (!f) break; b.place(f[0], 0.32, f[1], f[2]); const P2 = [0.5, 0.47, 0.38]; b.box(0, 0, 0, 0.078, 0.118, 0.008, L.PAINT, P2, flat); for (const y of [-0.026, 0.026]) { b.box(0, y, 0.004, 0.036, 0.034, 0.004, L.RUBBER, [0.36, 0.34, 0.28], flat); for (const x of [-0.007, 0.007]) b.box(x, y + 0.003, 0.0065, 0.003, 0.011, 0.001, L.RUBBER, [0.004, 0.004, 0.004], flat); } if (R() < 0.25) { b.place(); wire(f[0] + Math.sin(f[2]) * 0.01, 0.3, f[1] + Math.cos(f[2]) * 0.01, 0.28, 0.12, 0.004); } } // sockets
+    for (let k = 0; k < 7; k++) { // fire extinguishers, long out of date
+      const f = face(0.09); if (!f) break; b.place(f[0], 0.92, f[1], f[2]); const RD = [0.42, 0.02, 0.016]; b.tube([0, -0.24, 0], [0, 0.2, 0], 0.068, L.PAINT, RD, flat, 12, 0.068); b.tube([0, 0.2, 0], [0, 0.26, 0], 0.068, L.PAINT, RD, { caps: false, goo: 0 }, 12, 0.026); b.tube([0, 0.26, 0], [0, 0.31, 0], 0.022, L.RUST, [0.8, 0.8, 0.8], flat, 8); b.box(0.01, 0.33, 0.025, 0.02, 0.012, 0.13, L.PAINT, [0.02, 0.02, 0.02], flat);
+      let p = [0.02, 0.29, 0.02]; for (const q of [[0.075, 0.24, 0.03], [0.09, 0.08, 0.035], [0.082, -0.1, 0.04]]) { b.tube(p, q, 0.009, L.RUBBER, [0.02, 0.02, 0.02], flat, 6); p = q; } b.quad([-0.045, -0.12, 0.069], [0.045, -0.12, 0.069], [0.045, 0.06, 0.069], [-0.045, 0.06, 0.069], L.PAINT, [0.6, 0.56, 0.45], flat); b.box(0, 0.02, -0.075, 0.1, 0.05, 0.03, L.RUST, [0.7, 0.7, 0.7], flat);
+    }
+    for (let k = 0; k < 70; k++) { // papers, curled by the damp
+      const [i, j] = any(), w = 0.105, d = 0.148, c = 0.004 + R() * 0.022, y = 0.004 + (k % 7) * 0.0006, col = [0.6, 0.55, 0.42].map((v) => v * (0.6 + R() * 0.45)); b.place(i + 0.2 + R() * 0.6, y, j + 0.2 + R() * 0.6, R() * 6.28);
+      b.quad([-w, c, d], [0, 0, d], [0, 0, -d], [-w, c, -d], L.PAINT, col); b.quad([0, 0, d], [w, c * 0.6, d], [w, c * 0.6, -d], [0, 0, -d], L.PAINT, col); if (R() < 0.5) for (let q = 0; q < 5; q++) b.quad([-w * 0.75, c * 0.75 + 0.0008, d * (0.72 - q * 0.3)], [-0.004, 0.0009, d * (0.72 - q * 0.3)], [-0.004, 0.0009, d * (0.66 - q * 0.3)], [-w * 0.75, c * 0.75 + 0.0008, d * (0.66 - q * 0.3)], L.RUBBER, [0.05, 0.045, 0.04], flat);
+    }
   }
 
   rooms(b, s) {
@@ -175,7 +233,7 @@ export class Level {
     s.scrawl('LOAD MUST MATCH\nEXACTLY', 19.03, 1.7, 52.6, H, 1.5, 0, '#5a0705');
     // arcade
     const cols = [[[0.03, 0.01, 0.05], [1, 0.03, 0.4]], [[0.02, 0.03, 0.05], [0.02, 0.5, 1]], [[0.05, 0.01, 0.01], [1, 0.05, 0.03]], [[0.05, 0.03, 0.01], [1, 0.4, 0.04]]]; this.deadScreens = [];
-    const cab = (x, z, ry) => { const [c, t] = cols[(this.R() * 4) | 0], on = this.R() < 0.6; b.place(x, 0, z, ry); P.cabinet(b, c, t, on ? 2 : 0.05, t.map((v) => v * 0.35)); b.quad([-0.28, 1.03, 0.146], [0.28, 1.03, 0.146], [0.28, 1.47, 0.041], [-0.28, 1.47, 0.041], L.LAMP, on ? t.map((v) => v * 0.5 + 0.02) : [0.01, 0.01, 0.012], { em: on ? 0.7 : 0 });
+    const cab = (x, z, ry) => { const [c, t] = cols[(this.R() * 4) | 0], on = this.R() < 0.6; b.place(x, 0, z, ry); P.cabinet(b, c, t, on ? 2 : 0.05, t.map((v) => v * 0.35)); b.quad([-0.28, 1.03, 0.146], [0.28, 1.03, 0.146], [0.28, 1.47, 0.041], [-0.28, 1.47, 0.041], L.SCREEN, on ? t.map((v) => v * 0.5 + 0.02) : [0.01, 0.01, 0.012], { em: on ? 1.5 : 0, fit: 1, goo: 0 });
       const w = Math.abs(Math.sin(ry)) > 0.5 ? [0.45, 0.4] : [0.4, 0.45]; this.solid(x - w[0], z - w[1], x + w[0], z + w[1], 1.8); };
     for (const x of [6.2, 7.2, 8.2, 12.6, 13.6, 14.6]) cab(x, 31.46, 0); for (const x of [6.2, 7.2, 13.4, 14.4, 15.4]) cab(x, 44.54, PI);
     for (const x of [8.5, 9.5, 10.5]) { cab(x, 35.95, 0); cab(x, 35.05, PI); cab(x, 40.95, 0); cab(x, 40.05, PI); }
@@ -211,7 +269,7 @@ export class Level {
     for (const t of LINES) { const [x, z, r] = at(0.03); s.scrawl(t, x, 1.45 + R() * 0.4, z, r, 1.3 + R() * 0.5, 0, R() < 0.5 ? '#5f0805' : '#140506', (R() - 0.5) * 0.16); }
     for (let k = 0; k < 46; k++) { const [x, z, r] = at(0.025); const n = 1 + ((R() * 4) | 0); for (let q = 0; q < n; q++) { const o = (q - n / 2) * 0.27 + R() * 0.1; s.hand(x + Math.cos(r) * o, 0.7 + R() * 1.4, z - Math.sin(r) * o, r, 0.2 + R() * 0.06, (R() - 0.5) * 1.1); } }
     const small = (n, f, r) => { for (let k = 0; k < n; k++) { const [x, z, a] = at(r + 0.06); b.place(x, 0, z, a + (R() - 0.5) * 0.5); f(b); this.solid(x - r, z - r, x + r, z + r, 0.8, false); } };
-    small(14, (q) => P.chair(q), 0.24); small(10, (q) => P.crate(q, 0.45 + R() * 0.2), 0.3); small(9, (q) => P.locker(q, [0.1, 0.11, 0.1], R() * 0.9), 0.25); small(6, (q) => P.barrel(q), 0.3); small(5, (q) => P.wetFloor(q), 0.2); small(6, (q) => { P.crate(q, 0.5); q.m.multiply(new THREE.Matrix4().makeTranslation(0, 0.52, 0)); P.crt(q, 0.8); }, 0.27);
+    small(14, (q) => { if (R() < 0.4) q.m.multiply(new THREE.Matrix4().makeTranslation(0, 0.205, 0.3)).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)); P.chair(q); }, 0.24); small(10, (q) => P.crate(q, 0.45 + R() * 0.2), 0.3); small(9, (q) => P.locker(q, [0.1, 0.11, 0.1], R() * 0.9), 0.25); small(6, (q) => P.barrel(q), 0.3); small(5, (q) => P.wetFloor(q), 0.2); small(6, (q) => { P.crate(q, 0.5); q.m.multiply(new THREE.Matrix4().makeTranslation(0, 0.52, 0)); P.crt(q, 0.8); }, 0.27);
     for (let k = 0; k < 26; k++) { const [x, z, r] = at(0.16); const c = Math.cos(r), q = Math.sin(r); b.place(); P.pipeRun(b, x - c, 2.5, z + q, x + c, z - q, 0.045); if (R() < 0.5) b.tube([x, 0, z], [x, 2.5, z], 0.04, L.RUST, W1, {}, 7); }
     this.faces = faces;
   }

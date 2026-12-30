@@ -5,7 +5,7 @@ import { Recorder } from './recorder.js';
 /** Full-view overlay, sparks and floating text. The overlay works in view angles so both eyes agree. */
 export class Fx {
   constructor(g) {
-    this.g = g; const u = (this.u = { uTime: U.uTime, uGlitchT: U.uGlitchT, uG: { value: 0 }, uVig: { value: 0 }, uHurt: { value: 0 }, uBlack: { value: 1 }, uWhite: { value: 0 }, uStat: { value: 0 } }); this.rec = new Recorder(g, g.osd); this.black = 1; this.wantBlack = 1; this.blackRate = 2; this.hurt = 0; this.white = 0; this.vig = 0;
+    this.g = g; const u = (this.u = { uTime: U.uTime, uNoise: U.uNoise, uGlitchT: U.uGlitchT, uG: { value: 0 }, uVig: { value: 0 }, uHurt: { value: 0 }, uBlack: { value: 1 }, uWhite: { value: 0 }, uStat: { value: 0 } }); this.rec = new Recorder(g, g.osd); this.black = 1; this.wantBlack = 1; this.blackRate = 2; this.hurt = 0; this.white = 0; this.vig = 0;
     const q = (this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       vertexShader: 'varying vec2 vR; void main(){ gl_Position=vec4(position.xy,0.,1.); vR=vec2((position.x+projectionMatrix[2][0])/projectionMatrix[0][0],(position.y+projectionMatrix[2][1])/projectionMatrix[1][1]); }',
       fragmentShader: /* glsl */ `precision highp float; varying vec2 vR; uniform float uTime,uGlitchT,uG,uVig,uHurt,uBlack,uWhite,uStat; ${NOISE}

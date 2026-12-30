@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LIGHTING, shared } from '../core/gl.js';
+import { LIGHTING, WEATHER, shared } from '../core/gl.js';
 import { SIZE } from '../core/textures.js';
 
 const { PI } = Math;
@@ -45,9 +45,9 @@ export class EyeSkin extends Batch {
           else { q=c0*step(0.,zc)+vec3(cos(position.x),sin(position.x),0.)*R*1.56*position.y+vec3(0,0,mix(-R,.012,e)-max(zc,0.)); vK=vec3(position.y,5.,position.x); }
           vec3 w=breathe(iPos.xyz)+ax*q.x+ay*q.y+nW*q.z; vN=ax*n.x+ay*n.y+nW*n.z; vP=w; vG=iGaze; vS=vec4(iLid.yzw,iNrm.w); vT=iTint; vW=nW; vGw=ax*g.x+ay*g.y+nW*g.z; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);
         }`,
-      fragmentShader: /* glsl */ `${LIGHTING}
-        uniform sampler2DArray uAlb; uniform float uDetail; varying vec3 vP,vN,vD; varying vec3 vK; flat varying vec4 vG,vS; flat varying vec3 vT,vW,vGw;
-        const float SZ[13]=float[13](${SIZE.map((s) => s.toFixed(2)).join(',')});
+      fragmentShader: /* glsl */ `${LIGHTING}${WEATHER}
+        varying vec3 vP,vN,vD; varying vec3 vK; flat varying vec4 vG,vS; flat varying vec3 vT,vW,vGw;
+        const float SZ[${SIZE.length}]=float[${SIZE.length}](${SIZE.map((s) => s.toFixed(2)).join(',')});
         float ridge(vec3 p){ return 1.-abs(vnoise(p)*2.-1.); }
         void main(){
           vec3 V=normalize(cameraPosition-vP),N=normalize(vN); float seed=vS.z; int L=int(vS.w+.5); vec3 alb; float rough,spec,a=1.,live=1.; vec3 glow=vec3(0.);
@@ -62,7 +62,7 @@ export class EyeSkin extends Batch {
             // the camera's own trick: a pupil that looks straight back at the light shines red
             vec3 f=flashlight(vP,normalize(uFlPos-vP),V,vec3(1.),1.,0.); glow=vec3(1.,.2,.05)*min(f.r,3.)*smoothstep(.8,.99,dot(normalize(vGw),V))*(pp*1.5+ii*.12)*smoothstep(1.2,3.6,distance(cameraPosition,vP))+alb*.075*vG.w;
           } else {
-            if(dot(N,V)<0.) N=-N; vec2 uv=(abs(vW.z)>.5?vP.xy:vP.zy)/SZ[L]; vec4 t=texture(uAlb,vec3(uv,float(L))); float mac=uDetail>.5?vnoise(vP*.55):.5; vec3 wall=t.rgb*t.rgb*vT*(.62+.62*mac)*(1.-.6*smoothstep(.75,0.,vP.y+(uDetail>.5?vnoise(vP*vec3(3.,1.,3.))*.5:.25)));
+            if(dot(N,V)<0.) N=-N; vec2 uv=(abs(vW.z)>.5?vP.xy:vP.zy)/SZ[L]; vec4 t=texture(uAlb,vec3(uv,float(L))); vec3 wall=t.rgb*t.rgb*vT; float wr=t.a,ww=0.; vec2 wn=vec2(0.); weather(vP,vW,float(L),occAt(vP,vW),wall,wr,ww,wn);
             float n1=vnoise(vP*46.+seed),n2=vnoise(vP*17.+seed*2.); vec3 meat=mix(vec3(.21,.018,.016),vec3(.46,.1,.075),n1)*(.55+.7*n2); float m;
             if(vK.y<1.5){ m=smoothstep(.42,.9,vK.x+(n2-.5)*.3); wall*=mix(vec3(1.),vec3(.55,.3,.28),smoothstep(0.,.7,vK.x)); N=normalize(N+vec3(n1-.5,n2-.5,n1-.5)*.5*m); }
             else if(vK.y<3.5){ float vv=smoothstep(.8,1.,ridge(vec3(cos(vK.z)*3.2,sin(vK.z)*3.2,vK.x*1.3+seed)))*(1.-vK.x); m=.12*(1.-vK.x); wall*=mix(vec3(.55,.3,.28),vec3(1.),smoothstep(0.,.75,vK.x)); wall=mix(wall,vec3(.1,.008,.012),vv*.75); a=1.-smoothstep(.5,1.,vK.x); if(a<.02) discard; }
@@ -79,6 +79,12 @@ export class EyeSkin extends Batch {
   }
 }
 
+// for every pose, the others sorted by how little the hand has to travel to reach them
+function near(D, V, K) {
+  const gap = (a, b) => { let s = 0, n = 0; for (let v = 0; v < V; v += 3) { const i = (a * 3 * V + v) * 4, j = (b * 3 * V + v) * 4; if (D[i + 1] < 0.55) continue; s += (D[i] - D[j]) ** 2 + (D[i + 1] - D[j + 1]) ** 2 + (D[i + 2] - D[j + 2]) ** 2; n++; } return s / (n || 1); };
+  return Array.from({ length: K }, (_, a) => Array.from({ length: K }, (_, b) => b).filter((b) => b !== a).sort((x, y) => gap(a, x) - gap(a, y)));
+}
+
 /** Arms that blend between the poses of the "Hand monster" model, bend, claw and slide out of the wall. */
 export class ArmSkin extends Batch {
   constructor(scene, asset, cap = 44) {
@@ -93,8 +99,8 @@ export class ArmSkin extends Batch {
         varying vec3 vP,vN; varying vec2 vUv; varying float vY,vD; flat varying float vSeed,vHurt;
         vec4 at(float k,int r){ return texelFetch(uPose,ivec2(gl_VertexID,int(k+.5)*3+r),0); } vec3 turn(vec4 q,vec3 v){ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
         void main(){
-          float t=iPose.z,seed=iLook.z; vec3 p=mix(at(iPose.x,0).xyz,at(iPose.y,0).xyz,t),n=normalize(mix(at(iPose.x,1).xyz,at(iPose.y,1).xyz,t)); vUv=at(iPose.w,2).xy; float y=clamp(p.y,0.,1.1); vY=y;
-          p.xz+=iBend.xy*y*y+vec2(sin(uTime*2.3+seed+y*4.),cos(uTime*1.9+seed*2.+y*5.))*.022*y; p.y-=(1.-iLook.x)*1.1; p+=n*.004*sin(y*40.-uTime*6.+seed); // something moves under the skin
+          float seed=iLook.z,y0=clamp(at(iPose.x,0).y,0.,1.),t=clamp(iPose.z*1.5-y0*.5,0.,1.); t=t*t*(3.-2.*t); vec3 p=mix(at(iPose.x,0).xyz,at(iPose.y,0).xyz,t),n=normalize(mix(at(iPose.x,1).xyz,at(iPose.y,1).xyz,t)); vUv=at(iPose.w,2).xy; float y=clamp(p.y,0.,1.1); vY=y;
+          p.xz+=iBend.xy*y*y+vec2(sin(uTime*2.3+seed+y*4.),cos(uTime*1.9+seed*2.+y*5.))*.022*y; float tipk=smoothstep(.72,1.,y); p.xz+=tipk*.014*vec2(sin(uTime*11.+p.x*34.+seed),cos(uTime*9.+p.z*31.+seed)); p.y-=(1.-iLook.x)*1.1; p+=n*.004*sin(y*40.-uTime*6.+seed); // something moves under the skin
           vec3 nW=vec3(iBend.z,0.,iBend.w),b=iLook.w>.5?iPos.xyz:breathe(iPos.xyz),w=turn(iQuat,p*iPos.w); vD=iLook.w>.5?1.:dot(w,nW); vec3 N=turn(iQuat,n); w+=b; w+=N*sin(floor(w.y*14.)*3.+uGlitchT*40.)*uGlitch*.035;
           vP=w; vN=N; vSeed=seed; vHurt=iLook.y; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); if(iLook.w>.5) gl_Position.z=gl_Position.z*.01-gl_Position.w*.99;
         }`,
@@ -109,6 +115,6 @@ export class ArmSkin extends Batch {
           vec3 c=skin*(base*1.55+.004)*(.6+.4*max(N.y,0.))+base*rim*spec*1.4+lampReflect(vP,reflect(-V,N),rough)*spec*(1.-rough)+flashlight(vP,N,V,skin,rough,spec)+pointLights(vP,N,skin); gl_FragColor=finish(c,vP);
         }`,
     });
-    super(scene, g, m, cap, { iPos: 4, iQuat: 4, iPose: 4, iLook: 4, iBend: 4 }); this.tex = tex; this.palms = nodes.map((o) => new THREE.Vector3(...(o.userData.palm || o.parent.userData.palm)));
+    super(scene, g, m, cap, { iPos: 4, iQuat: 4, iPose: 4, iLook: 4, iBend: 4 }); this.tex = tex; this.next = near(D, V, K); this.palms = nodes.map((o) => new THREE.Vector3(...(o.userData.palm || o.parent.userData.palm)));
   }
 }

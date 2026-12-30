@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateMap, bfs, steer, bakeLight, idx, N, NOPATH, roomBounds, lineOfSight, VOL_W, VOL_H } from '../src/world/map.js';
+import { generateMap, bfs, steer, bakeLight, bake, occlusion, OCC, OCC_W, idx, N, NOPATH, roomBounds, lineOfSight, VOL_W, VOL_H } from '../src/world/map.js';
 
 test('every seed is fully connected and bordered by walls', () => {
   for (let seed = 1; seed <= 150; seed++) {
@@ -58,7 +58,20 @@ test('light bake is quick, lit under lamps and dark inside walls', () => {
   const at = (x, y, z) => v[((y * VOL_W + ((z * 4) | 0)) * VOL_W + ((x * 4) | 0)) * 4];
   const l = m.lamps.find((q) => q.zone === 1);
   assert.ok(at(l.x, 2, l.z) > 90);
-  assert.ok(at(0.5, 2, 0.5) < 12);
+  assert.ok(at(0.1, 2, 0.1) < 12);
+  // bounced light is allowed to soak a little way into a wall, so edges do not go black; light straight from a lamp never is
+  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) if (!m.open[idx(x, z)]) assert.equal(v[((2 * VOL_W + z * 4 + 2) * VOL_W + x * 4 + 2) * 4 + 3], 255, `lamp light inside the wall at ${x},${z}`);
+});
+
+test('the light plan points at the lamp, and corners are more closed in than open floor', () => {
+  const m = generateMap(7), { dir } = bake(m);
+  const d = (x, z) => { const q = (((z * 4) | 0) * VOL_W + ((x * 4) | 0)) * 4; return [(dir[q] - 127.5) / 127.5 * 8, (dir[q + 1] - 127.5) / 127.5 * 8, dir[q + 2] / 255 * 6]; };
+  let right = 0, all = 0;
+  for (const l of m.lamps) if (l.zone === 1 && l.kind === 'panel') for (const [x, z] of [[0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]]) { if (!m.open[idx((l.x + x) | 0, (l.z + z) | 0)]) continue; const a = d(l.x + x, l.z + z); all++; if (-(a[0] * x + a[1] * z) > 0.2 && a[2] > 2 && a[2] < 3.2) right++; }
+  assert.ok(all > 100 && right / all > 0.97, `${right} of ${all} spots know where their lamp is`); // the rest hang exactly between two lamps
+  const b = roomBounds('START'), o = occlusion(m, [{ x0: b.x0 + 2, x1: b.x0 + 2.5, z0: b.z0 + 2, z1: b.z0 + 2.5 }]), at = (x, z, c) => o[(((z * OCC) | 0) * OCC_W + ((x * OCC) | 0)) * 4 + c];
+  assert.ok(at(b.x1 - 0.06, b.z0 + 0.06, 0) > at(b.x1 - 0.06, b.z0 + 1.6, 0) + 30); assert.equal(at(b.x0 + 1.5, b.z0 + 1.5, 0), 0);
+  assert.ok(at(b.x0 + 2.25, b.z0 + 2.25, 1) > 200); assert.equal(at(b.x0 + 3.5, b.z0 + 3.5, 1), 0); assert.ok(Math.abs(at(b.x0 + 1, b.z0 + 1, 2) / 255 * 6 - 2.7) < 0.05);
 });
 
 test('line of sight is blocked by walls', () => {

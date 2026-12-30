@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { LIGHTING, NOISE, shared } from './gl.js';
-import { SIZE } from './textures.js';
+import { LIGHTING, NOISE, WEATHER, shared } from './gl.js';
+import { L } from './textures.js';
 
 /** The material for the level and every prop made with Builder. */
 export function worldMaterial() {
@@ -17,35 +17,34 @@ export function worldMaterial() {
         gl_Position=projectionMatrix*viewMatrix*w;
       }`,
     fragmentShader: /* glsl */ `
-      ${LIGHTING}
-      uniform sampler2DArray uAlb,uNrm; uniform float uDetail;
+      ${LIGHTING}${WEATHER}
+      uniform sampler2DArray uNrm;
       varying vec3 vP,vN,vC; varying vec2 vUv; flat varying float vLayer; varying vec3 vFx;
       void main(){
-        vec3 N=normalize(vN), V=normalize(cameraPosition-vP); vec2 uv=tearUV(vUv);
+        vec3 N=normalize(vN), G=N, V=normalize(cameraPosition-vP); vec2 uv=tearUV(vUv);
         vec4 a=texture(uAlb,vec3(uv,vLayer)); vec3 alb=a.rgb*a.rgb*vC; float rough=a.a;
         vec3 T=abs(N.y)>.7?vec3(1,0,0):normalize(cross(vec3(0,1,0),N)), B=cross(N,T);
         vec4 nt=texture(uNrm,vec3(uv,vLayer)); vec2 nd=nt.xy*2.-1.;
-        float macro=uDetail>.5?vnoise(vP*.55):.5; alb*=.62+.62*macro;
-        if(abs(N.y)<.5 && vFx.z>.5) alb*=1.-.6*smoothstep(.75,0.,vP.y+(uDetail>.5?vnoise(vP*vec3(3.,1.,3.))*.5:.25)); // grime rises from the floor
-        float wet=vFx.y, cov=0.;
+        if(uDetail>.75 && distance(cameraPosition,vP)<3.){ vec2 m=vUv*vec2(3.7,3.3); float m0=texture(uGrime,m).a; nd+=vec2(m0-texture(uGrime,m+vec2(.003,0.)).a,m0-texture(uGrime,m+vec2(0.,.003)).a)*2.6*smoothstep(3.,1.,distance(cameraPosition,vP)); } // grain you only see up close
+        float wet=vFx.y, cov=0.; vec4 oc=occAt(vP,G); float ao=occlude(vP,G,oc);
+        if(vFx.z>.5) weather(vP,G,vLayer,oc,alb,rough,wet,nd);
         if(vFx.z>.5){
           float g=texture(uGoo,(vP.xz+N.xz*.35)/WORLD).r; float up=N.y<-.5?1.1:vP.y;
           if(g>.01){
-            float gn=vnoise(vec3(vP.x*2.6,vP.y*.8-uTime*.06,vP.z*2.6))*.62+vnoise(vec3(vP.x*9.,vP.y*2.2-uTime*.11,vP.z*9.))*.26;
+            vec2 gp=abs(G.y)>.6?vP.xz:vec2(dot(vP,T),vP.y*.31-uTime*.02); float gn=texture(uGrime,gp*.19+.31).r*.62+texture(uGrime,gp*.71).r*.26; // it creeps downwards
             cov=smoothstep(0.,.07,g*1.75-up*.34-gn);
             float edge=smoothstep(.0,.5,cov)*(1.-smoothstep(.5,1.,cov));
-            vec3 q=vec3(vP.x*4.,vP.y*2.-uTime*.13,vP.z*4.); float n0=vnoise(q);
-            vec2 gnrm=vec2(n0-vnoise(q+T*.5),n0-vnoise(q+B*.5))*1.5;
+            vec2 gnrm=texture(uNrm,vec3(gp*.55+vec2(0.,uTime*.012),${L.GOO}.)).xy*3.4-1.7;
             nd=mix(nd,gnrm-edge*.5,cov); alb=mix(alb,vec3(.016,.0008,.0012),cov); rough=mix(rough,.1,cov); wet=max(wet,cov*.9);
           }
         }
-        if(uDetail>.5 && N.y>.7 && wet<.5 && vFx.z>.5){ float pud=smoothstep(.56,.68,vnoise(vP*.8+7.)); wet=max(wet,pud*.75); rough=mix(rough,.14,pud); alb*=1.-.45*pud; nd*=1.-.7*pud; }
         N=normalize(N+(T*nd.x+B*nd.y));
-        vec3 base=bakedLight(vP,normalize(vN));
-        vec3 c=alb*base*(.72+.28*dot(N,normalize(vN)))*(.55+.45*nt.z);
-        if(wet>.02){ vec3 R=reflect(-V,N); float f=.05+.95*pow(1.-max(dot(N,V),0.),4.); c+=wet*f*(lampReflect(vP,R,rough)+base*.22*(1.-rough)); }
-        c+=flashlight(vP,N,V,alb,rough,mix(.05,.35,wet))+pointLights(vP,N,alb);
-        c+=vC*a.rgb*vFx.x*(vLayer>7.5&&vLayer<8.5?gainAt(vP.xz):vec3(1.));
+        vec4 li=lightAt(vP,G); vec3 L=lampDir(vP,G), base=li.rgb*ao; float nl=max(dot(N,L),0.), one=1.-li.a, cav=.62+.55*nt.z;
+        vec3 c=alb*base*(li.a+one*1.75*nl)*cav;
+        c+=(1.-cov)*base*one*nl*min(ggx(max(dot(N,normalize(L+V)),0.),max(rough*rough,.14)),3.)*mix(.035,.09,wet)*cav; // the sheen of the nearest lamp
+        if(wet>.02){ vec3 R=reflect(-V,N); float f=.05+.95*pow(1.-max(dot(N,V),0.),4.); c+=wet*f*(lampReflect(vP,R,rough)+base*.22*(1.-rough)*mix(.25,1.,smoothstep(-.4,.5,R.y))); }
+        c+=flashlight(vP,N,V,alb*mix(1.,ao,.55)*cav,rough,mix(.04,.3,wet))+pointLights(vP,N,alb);
+        c+=vC*a.rgb*vFx.x*(vLayer==${L.LAMP}.||vLayer==${L.SCREEN}.?gainAt(vP.xz):vec3(1.));
         gl_FragColor=finish(c,vP);
       }`,
   });
@@ -88,9 +87,9 @@ export function creatureMaterial(src, o = {}) {
         vec3 q0=dFdx(vP),q1=dFdy(vP); vec2 s0=dFdx(vUv),s1=dFdy(vUv); vec3 T=normalize(q0*s1.y-q1*s0.y+1e-6),B=normalize(cross(G,T));
         vec3 nt=texture(nmap,vUv).xyz*2.-1.; vec3 N=normalize(T*nt.x+B*nt.y*sign(dot(cross(q0,q1),G))+G*max(nt.z,.3)); float rough=uRough;
         if(uGooed>.01){ float g=smoothstep(.62-uGooed*.5,.7-uGooed*.5,vnoise(vP*vec3(5.,2.,5.)+vec3(0,uTime*.12,0))); alb=mix(alb,vec3(.014,.001,.0015),g); rough=mix(rough,.1,g); }
-        vec3 base=bakedLight(vP,G)+uAmb;
+        vec3 base=roomLight(vP,G,N)+uAmb;
         float rim=pow(1.-max(dot(N,V),0.),3.);
-        vec3 c=alb*base*(.6+.4*max(N.y,0.))+base*rim*uSpec*1.6+lampReflect(vP,reflect(-V,N),rough)*uSpec*(1.-rough);
+        vec3 c=alb*base+base*rim*uSpec*1.6+lampReflect(vP,reflect(-V,N),rough)*uSpec*(1.-rough);
         c+=flashlight(vP,N,V,alb,rough,uSpec)+pointLights(vP,N,alb)+pow(texture(emap,vUv).rgb,vec3(2.2))*uEm;
         gl_FragColor=finish(c,vP);
       }`,

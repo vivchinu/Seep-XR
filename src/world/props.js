@@ -57,7 +57,7 @@ export function pipeRun(b, x0, y, z0, x1, z1, r = 0.05) {
 export function lampBody(b, l) {
   const c = l.color, em = Math.min(9, 4.2 * Math.max(0.6, l.I));
   if (l.kind === 'panel') {
-    b.quad([-0.6, -0.005, -0.3], [0.6, -0.005, -0.3], [0.6, -0.005, 0.3], [-0.6, -0.005, 0.3], L.LAMP, c, { em, goo: 0 });
+    b.quad([-0.6, -0.005, -0.3], [0.6, -0.005, -0.3], [0.6, -0.005, 0.3], [-0.6, -0.005, 0.3], L.LAMP, c, { em, goo: 0, fit: 1 });
     for (const [x, z, w, d] of [[0, -0.32, 1.28, 0.05], [0, 0.32, 1.28, 0.05], [-0.62, 0, 0.05, 0.6], [0.62, 0, 0.05, 0.6]]) b.box(x, 0.0, z, w, 0.06, d, L.PAINT, [0.16, 0.15, 0.14], { goo: 0 });
   } else if (l.kind === 'strip') {
     b.box(0, -0.12, 0, 2.6, 0.05, 0.07, L.LAMP, c, { em, goo: 0 }); b.box(0, -0.06, 0, 2.7, 0.07, 0.14, L.PAINT, [0.03, 0.03, 0.035], { goo: 0 });
