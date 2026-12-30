@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEEP</title>
+<meta name="theme-color" content="#050203">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23080102'/><path d='M8 0h16v13c0 3-3 3-3 6v5a3 3 0 0 1-6 0v-7c0-3-3-2-3 1v2a2 2 0 0 1-4 0z' fill='%23c4120c'/></svg>">
+<style>
+  @font-face { font-family: VT323; src: url("/src/assets/vt323.woff2") format("woff2"); font-display: block; }
+  :root { --tape: #f2f1e6; --rec: #ff2d1f; --goo: #c4120c; --menu: #1b24b4; --menu-dark: #0c1160; --pick: #ffe14a; --pit: #050203; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--pit); color: var(--tape); font: 22px/1.25 VT323, "Courier New", monospace; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  main { position: fixed; z-index: 1; inset: clamp(92px, 13vh, 124px) 0 clamp(64px, 9vh, 92px); overflow: auto; padding: 6px clamp(30px, 4vw, 56px); scrollbar-width: thin; scrollbar-color: var(--tape) transparent; }
+  main > div { width: min(560px, 100%); }
+  .shade { position: fixed; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgba(5,2,3,.8), rgba(5,2,3,.4) 44%, transparent 64%); }
+  .playing main, .playing .osd, .playing .finder, .playing .shade { display: none; }
+
+  /* the viewfinder: what the camcorder shows before you press record */
+  .osd { position: fixed; z-index: 2; pointer-events: none; font-size: clamp(22px, 3.1vh, 30px); line-height: 1.1; white-space: pre; text-shadow: 2px 0 #000, -2px 0 #000, 0 2px #000, 0 -2px #000; }
+  .tl { left: clamp(30px, 4vw, 56px); top: clamp(24px, 4vh, 44px); } .tr { right: clamp(30px, 4vw, 56px); top: clamp(24px, 4vh, 44px); display: flex; align-items: center; gap: 12px; } .bl { left: clamp(30px, 4vw, 56px); bottom: clamp(24px, 4vh, 44px); } .br { right: clamp(30px, 4vw, 56px); bottom: clamp(24px, 4vh, 44px); }
+  .tr svg { width: 50px; height: 22px; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
+  .stby::before { content: "STBY"; } .held .stby::before { content: "PAUSE"; }
+  .finder { position: fixed; inset: 16px; z-index: 1; pointer-events: none; opacity: .85; --c: var(--tape); --l: 46px; --t: 3px;
+    background: linear-gradient(var(--c) 0 0) 0 0/var(--l) var(--t), linear-gradient(var(--c) 0 0) 0 0/var(--t) var(--l), linear-gradient(var(--c) 0 0) 100% 0/var(--l) var(--t), linear-gradient(var(--c) 0 0) 100% 0/var(--t) var(--l), linear-gradient(var(--c) 0 0) 0 100%/var(--l) var(--t), linear-gradient(var(--c) 0 0) 0 100%/var(--t) var(--l), linear-gradient(var(--c) 0 0) 100% 100%/var(--l) var(--t), linear-gradient(var(--c) 0 0) 100% 100%/var(--t) var(--l); background-repeat: no-repeat; }
+
+  h1 { margin: 0 0 .06em; height: 1.2em; padding-top: .08em; font: 900 clamp(64px, min(12vw, 15vh), 140px)/.8 "Arial Black", "Roboto", sans-serif; letter-spacing: -.07em; color: var(--goo); filter: url(#melt); position: relative; }
+  h1 i { position: absolute; top: .7em; width: .085em; height: .2em; border-radius: 1em; background: currentColor; transform-origin: top; animation: drip 7s infinite cubic-bezier(.6,0,.9,.6); }
+  @keyframes drip { 0%, 12% { transform: scaleY(.4); } 78% { transform: scaleY(2.7); } 100% { transform: scaleY(.4); } }
+  p { margin: 0 0 .5em; max-width: 54ch; text-shadow: 0 0 4px #000, 0 0 2px #000; } .warn { color: var(--pick); }
+  .go { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0 6px; }
+  button { font: 28px/1 VT323, "Courier New", monospace; min-height: 58px; padding: 0 26px; color: var(--tape); background: rgba(5,2,3,.72); border: 3px solid var(--tape); cursor: pointer; }
+  #vr, button.main { background: var(--rec); border-color: var(--rec); color: #1a0200; } #vr::before, button.main::before { content: ""; display: inline-block; width: .62em; height: .62em; margin-right: .5em; border-radius: 50%; background: currentColor; }
+  button:hover:not(:disabled) { background: var(--tape); border-color: var(--tape); color: #000; } button:active { transform: translateY(2px); } button:disabled { opacity: .5; cursor: progress; }
+  :focus-visible { outline: 3px solid var(--pick); outline-offset: 3px; }
+  #status { min-height: 1.3em; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+
+  /* the camcorder's own menu: flat tape-blue, the chosen value lit up */
+  #menu { margin-top: 12px; background: var(--menu); border: 3px solid var(--tape); }
+  #menu h2 { margin: 0; padding: 5px 14px; font: inherit; background: var(--menu-dark); }
+  fieldset { border: 0; margin: 0; padding: 0 14px; display: grid; grid-template-columns: 10.5em 1fr; align-items: center; } fieldset > div { display: flex; flex-wrap: wrap; gap: 0 4px; } fieldset:hover { background: rgba(255,255,255,.09); }
+  legend { display: contents; } legend span { grid-column: 1; }
+  label { position: relative; display: inline-flex; align-items: center; min-height: 40px; padding: 0 2px; cursor: pointer; } label span { padding: 2px 9px; } label:hover span { box-shadow: inset 0 -2px var(--tape); }
+  input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; } input:checked + span { background: var(--pick); color: var(--menu-dark); box-shadow: none; } input:focus-visible + span { outline: 3px solid var(--tape); outline-offset: 1px; }
+  details { border-top: 3px solid var(--menu-dark); } summary { cursor: pointer; min-height: 44px; padding: 9px 14px; } summary:hover { background: rgba(255,255,255,.09); }
+  table { border-collapse: collapse; width: 100%; font-size: 20px; } td, th { text-align: left; padding: 6px 10px 6px 14px; border-top: 1px solid var(--menu-dark); vertical-align: top; font-weight: 400; } tr:first-child th { color: var(--pick); }
+
+  #load { position: fixed; left: 0; right: 0; bottom: 0; height: 5px; z-index: 3; background: #240704; } #bar { height: 100%; background: var(--rec); transform: scaleX(0); transform-origin: left; transition: transform .3s; } .ready #load { display: none; } body:not(.ready) .go button { pointer-events: none; opacity: .5; }
+  @media (prefers-reduced-motion: reduce) { h1 i { animation: none; } }
+  @media (max-width: 700px) { h1 { font-size: min(29vw, 130px); } .shade { background: rgba(5,2,3,.72); } fieldset { grid-template-columns: 1fr; padding: 6px 12px; } .osd { font-size: 19px; } }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="melt"><feGaussianBlur stdDeviation="5"/><feColorMatrix values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 22 -9"/></filter></svg>
+<div class="shade" aria-hidden="true"></div>
+<div class="finder" aria-hidden="true"></div>
+<div class="osd tl" aria-hidden="true"><span class="stby"></span>
+<span id="tc">0:00:00:00</span></div>
+<div class="osd tr" aria-hidden="true">60min<svg viewBox="0 0 50 22" fill="#f2f1e6"><path d="M0 7h4v8H0zM5 0h45v22H5zm3 3v16h39V3z" fill-rule="evenodd"/><path d="M10 5h8v12h-8zM19.500 5h8v12h-8zM29 5h8v12h-8zM38.500 5h7v12h-7z"/></svg></div>
+<div class="osd bl" aria-hidden="true">13 OCT 2009  3:12:47 AM</div><div class="osd br" aria-hidden="true">SP</div>
+<main><div>
+  <h1 aria-label="SEEP">SEEP<i style="left:.18em"></i><i style="left:.77em;animation-delay:-3s"></i><i style="left:1.42em;animation-delay:-5.2s"></i><i style="left:1.95em;animation-delay:-1.6s"></i></h1>
+  <p>Something is leaking into Level -13, and it has learned to stand up. Find where it comes from, shut it off, and get back to the lift. Keep filming.</p>
+  <p class="warn">Jump scares, sudden loud sound and flashing red light. If flashing light affects you, choose Reduced, or don't play. In VR, clear about 2 m around you.</p>
+  <div class="go"><button id="vr" disabled>Enter VR</button><button id="pc">Play on this screen</button></div>
+  <div id="status" role="status">Loading...</div>
+  <div id="menu"><h2>Menu</h2>
+    <form id="opts">
+      <fieldset><legend><span>Difficulty</span></legend><div><label><input type="radio" name="diff" value="uneasy"><span>Uneasy</span></label><label><input type="radio" name="diff" value="hunted" checked><span>Hunted</span></label><label><input type="radio" name="diff" value="relentless"><span>Relentless</span></label></div></fieldset>
+      <fieldset><legend><span>Flashing</span></legend><div><label><input type="radio" name="flash" value="full" checked><span>Full</span></label><label><input type="radio" name="flash" value="reduced"><span>Reduced</span></label></div></fieldset>
+      <fieldset><legend><span>Recording display</span></legend><div><label><input type="radio" name="find" value="on" checked><span>On</span></label><label><input type="radio" name="find" value="off"><span>Off</span></label></div></fieldset>
+      <fieldset><legend><span>VR turning</span></legend><div><label><input type="radio" name="turn" value="snap" checked><span>Snap</span></label><label><input type="radio" name="turn" value="smooth"><span>Smooth</span></label></div></fieldset>
+      <fieldset><legend><span>VR picture</span></legend><div><label><input type="radio" name="pic" value="sharp" checked><span>Sharp</span></label><label><input type="radio" name="pic" value="fast"><span>Fast, if it stutters</span></label></div></fieldset>
+      <fieldset><legend><span>VR comfort edges</span></legend><div><label><input type="radio" name="vig" value="on" checked><span>On</span></label><label><input type="radio" name="vig" value="off"><span>Off</span></label></div></fieldset>
+    </form>
+    <details><summary>Controls</summary><table>
+      <tr><th></th><th>Quest controllers</th><th>Keyboard and mouse</th></tr>
+      <tr><th>Move, sprint</th><td>Left stick, click it to sprint</td><td>WASD, Shift</td></tr>
+      <tr><th>Turn</th><td>Right stick, or turn your body</td><td>Mouse</td></tr>
+      <tr><th>Torch</th><td>A</td><td>F</td></tr>
+      <tr><th>Flash burst</th><td>Right trigger</td><td>Left click</td></tr>
+      <tr><th>Charge torch</th><td>Shake your right hand</td><td>Hold R</td></tr>
+      <tr><th>Touch, grab, twist</th><td>Poke, or grip and turn</td><td>E, hold to twist</td></tr>
+      <tr><th>Pull free of a hand</th><td>Shake both hands, or flash it</td><td>Tap E, or flash it</td></tr>
+      <tr><th>Read your wrist</th><td>Look at your left wrist</td><td>Hold Tab</td></tr>
+      <tr><th>Arcade</th><td>Stick or grab the joystick, trigger. B to leave</td><td>WASD, click. Q to leave</td></tr>
+    </table></details>
+  </div>
+</div></main>
+<div id="load"><div id="bar"></div></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
