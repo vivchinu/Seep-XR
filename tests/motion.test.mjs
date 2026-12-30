@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newPose, solvePose } from '../src/monsters/pose.js';
-import { ID, PRIMS } from '../src/monsters/gooSkin.js';
+import { ID, PRIMS, VEIL, STRIPS } from '../src/monsters/gooSkin.js';
 
 const skin = () => { const v = () => ({ value: { set() {} } }), out = { prim: [], uniforms: { uHead: v(), uHeadF: v(), uHeadU: v(), uMouth: v(), uK: v(), uEyes: v() } }; out.set = (i, ...n) => { out.prim[i] = n; }; return out; };
 /** Walks a body along a gentle curve and reports what the feet did. */
@@ -22,5 +22,13 @@ test('every pose stays finite and human sized', () => {
     const p = n % 7 ? rnd.p : (rnd.p = Object.assign(newPose(), { seed: rnd() * 5, x: rnd() * 60, z: rnd() * 60, yaw: rnd() * 7 - 3 })); Object.assign(p, { speed: rnd() * 4, crawl: rnd() < 0.3 ? rnd() : 0, reach: rnd(), raise: rnd() < 0.2 ? rnd() : 0, look: rnd(), twitch: rnd(), stretch: rnd() * 0.6, melt: rnd() < 0.3 ? rnd() : 0, mouth: rnd(), gaunt: rnd() * 0.8, crouch: rnd() < 0.1 ? 1 : 0, tx: p.x + rnd() * 6 - 3, ty: 1.6, tz: p.z + rnd() * 6 - 3 }); if (rnd() < 0.02) p.x += 9;
     p.time += rnd() < 0.05 ? 0.3 : 0.014; p.x += rnd() * 0.05; solvePose(s, p); assert.equal(s.prim.length, PRIMS);
     for (const q of s.prim) { assert.ok(q.every(Number.isFinite), 'a capsule is not a number'); assert.ok(Math.hypot(q[0] - p.x, q[2] - p.z) < 2.2 && q[1] > -0.2 && q[1] < 2.7, `a capsule flew off to ${q.map((v) => v.toFixed(2))}`); assert.ok(q[3] > 0 && q[7] > 0); }
+  }
+});
+test('the gown reaches the floor and the veil covers the face, whichever way she turns', () => {
+  const s = skin(); s.a = { length: PRIMS + STRIPS }; const p = Object.assign(newPose(), { seed: 0.4, gown: 1, veil: 1, scale: 1.1 });
+  for (let t = 0; t < 6; t += 1 / 72) {
+    p.time += 1 / 72; p.speed = 0.85; p.yaw += 0.02; p.x += Math.sin(p.yaw) * 0.85 / 72; p.z += Math.cos(p.yaw) * 0.85 / 72; p.recoil = t > 4 ? 1 : 0; solvePose(s, p); if (t < 0.5) continue; assert.equal(s.prim.length, PRIMS + STRIPS); for (const q of s.prim) assert.ok(q.every(Number.isFinite), 'a capsule is not a number');
+    for (let k = 0; k < 10; k++) assert.ok(s.prim[ID.THIGH + k][5] < 0.2, `fold ${k} ends ${s.prim[ID.THIGH + k][5].toFixed(2)} m above the floor`);
+    if (t < 4) { const V = s.prim.slice(VEIL), cx = V.reduce((a, q) => a + q[0], 0) / STRIPS, cz = V.reduce((a, q) => a + q[2], 0) / STRIPS, front = V.filter((q) => (q[4] - cx) * Math.sin(p.yaw) + (q[6] - cz) * Math.cos(p.yaw) > 0.04); assert.ok(front.length >= 3, `only ${front.length} strips of the veil hang in front`); }
   }
 });

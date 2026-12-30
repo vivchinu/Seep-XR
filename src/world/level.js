@@ -5,7 +5,8 @@ import { SIZE } from '../core/textures.js';
 import { worldMaterial, waterMaterial } from '../core/materials.js';
 import { Signs } from './signs.js';
 import * as P from './props.js';
-import { hallFaces, pickSites } from './sites.js';
+import { hallFaces, pickSites, depthOf } from './sites.js';
+import { hideLocker } from './things.js';
 import { U } from '../core/gl.js';
 
 const W1 = [1, 1, 1];
@@ -201,10 +202,6 @@ export class Level {
     for (let k = 0; k < 14; k++) { const [i, j] = any(); b.place(i + 0.5, this.map.ceil[idx(i, j)], j + 0.5); if (lamps.some((l) => Math.hypot(l.x - i - 0.5, l.z - j - 0.5) < 1)) continue; b.tube([0, 0.004, 0], [0, -0.012, 0], 0.045, L.PAINT, [0.4, 0.38, 0.33], flat, 10); b.tube([0, -0.012, 0], [0, -0.055, 0], 0.012, L.RUST, [0.9, 0.7, 0.5], flat, 6); b.tube([0, -0.055, 0], [0, -0.06, 0], 0.026, L.RUST, [0.9, 0.7, 0.5], flat, 8); } // sprinklers
     const face = (d) => { const f = this.faces.pop(); return f && [f[0] + Math.sin(f[2]) * d, f[1] + Math.cos(f[2]) * d, f[2]]; };
     for (let k = 0; k < 34; k++) { const f = face(0.004); if (!f) break; b.place(f[0], 0.32, f[1], f[2]); const P2 = [0.5, 0.47, 0.38]; b.box(0, 0, 0, 0.078, 0.118, 0.008, L.PAINT, P2, flat); for (const y of [-0.026, 0.026]) { b.box(0, y, 0.004, 0.036, 0.034, 0.004, L.RUBBER, [0.36, 0.34, 0.28], flat); for (const x of [-0.007, 0.007]) b.box(x, y + 0.003, 0.0065, 0.003, 0.011, 0.001, L.RUBBER, [0.004, 0.004, 0.004], flat); } if (R() < 0.25) { b.place(); wire(f[0] + Math.sin(f[2]) * 0.01, 0.3, f[1] + Math.cos(f[2]) * 0.01, 0.28, 0.12, 0.004); } } // sockets
-    for (let k = 0; k < 7; k++) { // fire extinguishers, long out of date
-      const f = face(0.09); if (!f) break; b.place(f[0], 0.92, f[1], f[2]); const RD = [0.42, 0.02, 0.016]; b.tube([0, -0.24, 0], [0, 0.2, 0], 0.068, L.PAINT, RD, flat, 12, 0.068); b.tube([0, 0.2, 0], [0, 0.26, 0], 0.068, L.PAINT, RD, { caps: false, goo: 0 }, 12, 0.026); b.tube([0, 0.26, 0], [0, 0.31, 0], 0.022, L.RUST, [0.8, 0.8, 0.8], flat, 8); b.box(0.01, 0.33, 0.025, 0.02, 0.012, 0.13, L.PAINT, [0.02, 0.02, 0.02], flat);
-      let p = [0.02, 0.29, 0.02]; for (const q of [[0.075, 0.24, 0.03], [0.09, 0.08, 0.035], [0.082, -0.1, 0.04]]) { b.tube(p, q, 0.009, L.RUBBER, [0.02, 0.02, 0.02], flat, 6); p = q; } b.quad([-0.045, -0.12, 0.069], [0.045, -0.12, 0.069], [0.045, 0.06, 0.069], [-0.045, 0.06, 0.069], L.PAINT, [0.6, 0.56, 0.45], flat); b.box(0, 0.02, -0.075, 0.1, 0.05, 0.03, L.RUST, [0.7, 0.7, 0.7], flat);
-    }
     for (let k = 0; k < 70; k++) { // papers, curled by the damp
       const [i, j] = any(), w = 0.105, d = 0.148, c = 0.004 + R() * 0.022, y = 0.004 + (k % 7) * 0.0006, col = [0.6, 0.55, 0.42].map((v) => v * (0.6 + R() * 0.45)); b.place(i + 0.2 + R() * 0.6, y, j + 0.2 + R() * 0.6, R() * 6.28);
       b.quad([-w, c, d], [0, 0, d], [0, 0, -d], [-w, c, -d], L.PAINT, col); b.quad([0, 0, d], [w, c * 0.6, d], [w, c * 0.6, -d], [0, 0, -d], L.PAINT, col); if (R() < 0.5) for (let q = 0; q < 5; q++) b.quad([-w * 0.75, c * 0.75 + 0.0008, d * (0.72 - q * 0.3)], [-0.004, 0.0009, d * (0.72 - q * 0.3)], [-0.004, 0.0009, d * (0.66 - q * 0.3)], [-w * 0.75, c * 0.75 + 0.0008, d * (0.66 - q * 0.3)], L.RUBBER, [0.05, 0.045, 0.04], flat);
@@ -216,7 +213,7 @@ export class Level {
     // start
     b.place(35.75, 0, 59, -H); P.locker(b, [0.13, 0.14, 0.12], 0.7); b.place(35.75, 0, 59.45, -H); P.locker(b); this.solid(35.5, 58.7, 36, 59.7, 2, false);
     b.place(31.5, 0, 61.6, H); P.table(b, 1.3, 0.62); this.solid(31, 60.9, 31.85, 62.3, 0.8, false); b.place(31.42, 0.76, 61.3, H - 0.2); P.crt(b, 0.8, [0.6, 0.03, 0.02], 2.4); b.place(32.4, 0, 61.9, 2.4); P.chair(b);
-    s.scrawl('SOMETHING IS LEAKING\nFROM THE SOURCE', 34.4, 1.7, 58.03, 0, 2.2, 0, '#6d0a06'); s.scrawl('THREE CORES\nOPEN THE GATE', 35.97, 1.6, 61.4, -H, 1.7, 0, '#6d0a06'); s.scrawl('light hurts it', 31.03, 1.85, 59.6, H, 1.2, 0, '#6d0a06', 0.08);
+    s.scrawl('SOMETHING IS LEAKING\nFROM THE SOURCE', 34.4, 1.7, 58.03, 0, 2.2, 0, '#6d0a06'); s.scrawl('THREE CORES\nOPEN THE GATE', 35.97, 1.6, 61.4, -H, 1.7, 0, '#6d0a06'); s.scrawl('light hurts it\ncold stops it', 31.03, 1.9, 59.35, H, 1.3, 0, '#6d0a06', 0.05);
     // safe room: the map is drawn from the real layout
     s.custom('map', 512, 512, (g, W) => {
       const k = W / N, C = { [Z.ARCADE]: '#8a1f5a', [Z.CARNIVAL]: '#a5561a', [Z.DRAIN]: '#2f6b3a', [Z.SOURCE]: '#d01208', [Z.SAFE]: '#cfe9ee', [Z.START]: '#7d8a8a', [Z.LIFT]: '#7d8a8a', [Z.BREAKER]: '#6a5b3c' };
@@ -264,8 +261,19 @@ export class Level {
   clutter(b, s) { // seeded dressing for the halls
     const R = this.R, faces = hallFaces(this.map); this.sites = pickSites(this.map, faces, R);
     for (let k = faces.length - 1; k > 0; k--) { const q = (R() * (k + 1)) | 0; [faces[k], faces[q]] = [faces[q], faces[k]]; }
+    // walls kept free for things you can use; the first of each kind is close to the lift
+    const used = [], S = (this.slots = { loose: [], racks: [[31, 60.35, Math.PI / 2]], radios: [], phones: [], lockers: [] }), pick = (n, gap, [px, pz], deep, f) => {
+      const near = [...faces].sort((a, b) => Math.hypot(a[0] - px, a[1] - pz) - Math.hypot(b[0] - px, b[1] - pz)), mine = []; for (const c of [...near.slice(0, 40), ...faces]) { if (mine.length >= n) break; if (!faces.includes(c) || mine.some((q) => Math.hypot(q[0] - c[0], q[1] - c[1]) < gap) || used.some((q) => Math.hypot(q[0] - c[0], q[1] - c[1]) < 2.2) || depthOf(this.map, ...c) < deep) continue; mine.push(c); used.push(c); for (let k = faces.length - 1; k >= 0; k--) if (faces[k][2] === c[2] && Math.hypot(faces[k][0] - c[0], faces[k][1] - c[1]) < 1.2) faces.splice(k, 1); f(...c); }
+    };
+    pick(7, 9, [33, 50], 2, (x, z, r) => { S.lockers.push([x, z, r]); b.place(x, 0, z, r); hideLocker(b); const c = Math.abs(Math.cos(r)) > 0.5, n = Math.sin(r) + Math.cos(r); this.solid(...(c ? [x - 0.34, Math.min(z, z + 0.58 * n), x + 0.34, Math.max(z, z + 0.58 * n)] : [Math.min(x, x + 0.58 * n), z - 0.34, Math.max(x, x + 0.58 * n), z + 0.34]), 2.02, false); });
+    pick(3, 13, [33, 55], 1, (x, z, r) => S.phones.push([x, z, r]));
+    pick(9, 8, [33, 44], 1, (x, z, r) => S.racks.push([x + Math.sin(r) * 0.075, z + Math.cos(r) * 0.075, r])); S.racks[0][0] += 0.075;
+    pick(5, 12, [33, 40], 2, (x, z, r) => { const X = x + Math.sin(r) * 0.32, Z = z + Math.cos(r) * 0.32; b.place(X, 0, Z, r); P.crate(b, 0.52); this.solid(X - 0.27, Z - 0.27, X + 0.27, Z + 0.27, 0.53, false); S.radios.push([X, 0.53, Z, r]); });
+    pick(13, 5, [32, 48], 1, (x, z, r) => { for (let k = 0, n = 1 + ((R() * 2.4) | 0); k < n; k++) { const o = (k - (n - 1) / 2) * 0.2 + (R() - 0.5) * 0.08, d = 0.1 + R() * 0.14, can = R() < 0.4; S.loose.push([can ? 'can' : 'bottle', x + Math.sin(r) * d + Math.cos(r) * o, can ? 0.058 : 0.112, z + Math.cos(r) * d - Math.sin(r) * o, R() * 6]); } });
+    S.loose.push(['bottle', 31.62, 0.872, 61.95, 0], ['bottle', 31.4, 0.872, 62.08, 2], ['can', 31.6, 0.818, 60.98, 1], ['bottle', 35.6, 0.872, 31.4, 1], ['can', 35.45, 0.818, 31.95, 4]);
+    b.place(); for (const [x, z, r] of S.racks) { b.place(x, 1.0, z, r); b.box(0, 0, -0.068, 0.11, 0.05, 0.016, L.RUST, [0.7, 0.7, 0.7], { goo: 0 }); b.quad([-0.09, 0.42, -0.072], [0.09, 0.42, -0.072], [0.09, 0.62, -0.072], [-0.09, 0.62, -0.072], L.PAINT, [0.5, 0.02, 0.015], { goo: 0 }); }
     const at = (d) => { const [x, z, r] = faces.pop() || [2, 1, 0]; return [x + Math.sin(r) * d, z + Math.cos(r) * d, r]; };
-    const LINES = ["DON'T LOOK BEHIND", 'IT WEARS US', 'FOLLOW THE PULSE', 'I SAW MYSELF\nSTANDING THERE', 'IT IS NOT\nA PERSON', 'NO EXIT', 'IT LEARNED\nMY FACE', 'WHO IS\nBREATHING', 'the walls are wet', 'COUNT THE PEOPLE\nTHEN COUNT AGAIN', 'burn it with light', 'IT DRIPS UPWARD', 'KEEP MOVING', 'he was here\nhe was here\nhe was here'];
+    const LINES = ["DON'T LOOK BEHIND", 'IT WEARS US', 'FOLLOW THE PULSE', 'I SAW MYSELF\nSTANDING THERE', 'IT IS NOT\nA PERSON', 'NO EXIT', 'IT LEARNED\nMY FACE', 'WHO IS\nBREATHING', 'the walls are wet', 'COUNT THE PEOPLE\nTHEN COUNT AGAIN', 'burn it with light', 'IT COMES\nTO NOISE', 'the cold stops it', 'IT DRIPS UPWARD', 'KEEP MOVING', 'he was here\nhe was here\nhe was here'];
     for (const t of LINES) { const [x, z, r] = at(0.03); s.scrawl(t, x, 1.45 + R() * 0.4, z, r, 1.3 + R() * 0.5, 0, R() < 0.5 ? '#5f0805' : '#140506', (R() - 0.5) * 0.16); }
     for (let k = 0; k < 46; k++) { const [x, z, r] = at(0.025); const n = 1 + ((R() * 4) | 0); for (let q = 0; q < n; q++) { const o = (q - n / 2) * 0.27 + R() * 0.1; s.hand(x + Math.cos(r) * o, 0.7 + R() * 1.4, z - Math.sin(r) * o, r, 0.2 + R() * 0.06, (R() - 0.5) * 1.1); } }
     const small = (n, f, r) => { for (let k = 0; k < n; k++) { const [x, z, a] = at(r + 0.06); b.place(x, 0, z, a + (R() - 0.5) * 0.5); f(b); this.solid(x - r, z - r, x + r, z + r, 0.8, false); } };

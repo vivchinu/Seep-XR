@@ -99,7 +99,7 @@ export class Hand {
   /** m: { xr, cam, sway, bob, fear, strain, reach } describes what the rest of the body is doing. */
   update(h, dt, holding, point, m = {}) {
     this.root.visible = h.on; if (!h.on) return; this.t += dt; const T = this.t, W = this.w, fear = m.fear || 0, k = 1 - Math.exp(-dt * 13), go = (n, v, r = k) => { W[n] += (v - W[n]) * r; };
-    this.grasp = m.xr ? this.held.vr : this.held.screen; go('hold', holding ? 1 : 0, 1); go('strain', m.strain ? 1 : 0); go('point', !holding && point && h.grip < 0.4 ? 1 : 0); go('fist', holding ? 0 : max(h.grip, m.reach?.grip ? 1 : 0)); go('press', !holding && m.reach && !m.reach.grip ? 1 : 0);
+    this.grasp = m.xr ? this.held.vr : this.held.screen; go('hold', holding ? 1 : 0, 1); go('strain', m.strain ? 1 : 0); go('point', !holding && point && h.grip < 0.4 ? 1 : 0); go('fist', holding ? 0 : m.carry || max(h.grip, m.reach?.grip ? 1 : 0)); go('press', !holding && m.reach && !m.reach.grip ? 1 : 0);
     // ---- where the hand is: exactly on the controller in VR, on a loose arm on a screen ----
     this.kickV += (-this.kick * 260 - this.kickV * 19) * dt; this.kick += this.kickV * dt; this.pos.copy(h.pos); this.quat.copy(h.quat);
     if (!m.xr && m.cam) {

@@ -56,6 +56,7 @@ export class Recorder {
     if (live) { const n = this.faces.filter((f) => !f.eye).length + floor(g.walls.watched); if (ph === 'escape') { const s = max(0, Math.ceil(g.escT)); if (s > 15 || blink) O.text(`TAPE ENDS IN 0:${p2(s)}`, 0, y1 - h * 0.2, h * 1.7, { col: s > 15 ? AMBER : RED, al: 'c' }); } else if (g.hunt > 0.5) { if (blink) O.text('TRACKING', 0, y1, h * 1.15, { al: 'c' }); } else if (n) O.text(n === 1 ? '1 FACE' : `${n} FACES`, 0, y1, h, { col: AMBER, al: 'c' }); }
     // date, and where to go next when it changes
     const y2 = B + pad + h * 0.5 + jy; O.text(clockText(this.rec), x0, y2, h); if (live && ph !== 'intro') { const m = g.goals().text; if (m !== this.memo) { this.memo = m; this.memoT = 9; } this.memoT -= dt; if (this.memoT > 0) O.text(`\u25B6 ${this.memo}`, x0, y2 + h * 1.25, h, { col: AMBER, a: min(1, this.memoT) }); }
+    const st = live && g.things.status(); if (st) O.text(st, x0, y2 + h * 2.6, h, { col: g.things.carry.charge < 0.25 ? RED : WHITE });
     // microphone
     const lv = g.audio.level(); for (let c = 0; c < 2; c++) { this.lv[c] += (min(1, lv * (c ? 0.92 : 1.05)) - this.lv[c]) * min(1, dt * (lv > this.lv[c] ? 22 : 5)); const n = 9, w = 0.0105 * k, y = y2 + (c ? -0.4 : 0.4) * h - 0.004 * k; for (let i = 0; i < n; i++) O.rect(x1 - (n - i) * w * 1.35, y, w, 0.0085 * k, i > 6 ? RED : WHITE, i < this.lv[c] * n ? 1 : 0.22); }
     O.text('SP', x1 - 9 * 0.0105 * 1.35 * k - 0.014 * k, y2, h, { al: 'r' });

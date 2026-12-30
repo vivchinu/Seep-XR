@@ -13,7 +13,7 @@ export class Input {
   constructor(renderer, camera, rig, dom) {
     this.r = renderer; this.cam = camera; this.rig = rig; this.dom = dom;
     this.hands = [makeHand(0), makeHand(1)]; this.moveX = 0; this.moveY = 0; this.turn = 0; this.sprint = false; this.crouch = false;
-    this.use = false; this.useDown = false; this.back = false; this.recharge = false; this.xr = false; this.yaw = 0; this.pitch = 0; this.keys = new Set(); this.hit = new Set(); this.locked = false; this.turnLatch = false;
+    this.use = false; this.useDown = false; this.back = false; this.recharge = false; this.alt = false; this.altDown = false; this.xr = false; this.yaw = 0; this.pitch = 0; this.keys = new Set(); this.hit = new Set(); this.locked = false; this.turnLatch = false;
     this.src = [0, 1].map((i) => {
       const ray = renderer.xr.getController(i), grip = renderer.xr.getControllerGrip(i); rig.add(ray, grip); const s = { ray, grip, source: null };
       ray.addEventListener('connected', (e) => { s.source = e.data; }); ray.addEventListener('disconnected', () => { s.source = null; }); return s;
@@ -46,6 +46,7 @@ export class Input {
       for (const h of this.hands) { h.on = true; const up = h.i === 0 && k('Tab'); h.pos.set(up ? 0.1 : h.side * 0.26, up ? -0.075 : -0.29 + sway * h.side, up ? -0.27 : -0.47).applyQuaternion(q).add(v); if (up) h.quat.copy(READ).premultiply(q); else h.quat.setFromEuler(new THREE.Euler(0.08, h.side * 0.06, h.i ? 0.12 : -0.5, 'YXZ')).premultiply(q); h.aimPos.copy(h.pos); h.aim.set(0, 0, -5).applyQuaternion(q).add(v).sub(h.pos).normalize(); }
       R.trigger = K.has('Mouse0') ? 1 : 0; R.a = K.has('KeyF'); L.grip = R.grip = this.use ? 1 : 0; L.x = this.moveX; L.y = this.moveY; L.trigger = K.has('Space') ? 1 : 0;
     }
+    const alt = this.xr ? L.trigger > 0.5 : this.keys.has('Mouse2') || this.keys.has('KeyG'); this.altDown = (alt && !this.alt) || (!this.xr && (this.hit.has('Mouse2') || this.hit.has('KeyG'))); this.alt = alt; // spray or throw what the left hand holds
     for (const h of this.hands) {
       const [g, t, a, b, s] = h.was; h.gripDown = h.grip > 0.5 && !g; h.gripUp = h.grip <= 0.5 && g; h.triggerDown = h.trigger > 0.5 && !t; h.aDown = h.a && !a; h.bDown = h.b && !b; h.stickDown = h.stick && !s;
       h.tip.set(-h.side * 0.012, 0.028, -0.115).applyQuaternion(h.quat).add(h.pos); v.copy(h.pos).sub(this.rig.position); h.vel = dt > 0 ? v.distanceTo(h.last) / dt : 0; h.last.copy(v);
