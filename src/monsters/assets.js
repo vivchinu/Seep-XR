@@ -5,7 +5,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { creatureMaterial } from '../core/materials.js';
 
 const LOOK = {
-  bigtop: { spec: 0.07, rough: 0.55, goo: 0.12, em: 2.4, amb: 0.03, tint: [1.9, 1.7, 1.7] }, cabin: { spec: 0.07, rough: 0.6, em: 2.2, goo: 0.18, amb: 0.012 },
+  cabin: { spec: 0.07, rough: 0.6, em: 2.2, goo: 0.18, amb: 0.012 },
   mimic: { spec: 0.14, rough: 0.5, em: 1.0, goo: 0.12 }, hands: {}, hand: null, source: { spec: 0.34, rough: 0.35, goo: 0.72, tint: [0.42, 0.34, 0.3] },
 };
 export async function loadAssets(base, onProgress) {
@@ -36,11 +36,6 @@ export class Creature {
   }
   dip(f) { if (this.hv) this.hv.dv -= f; }
   upright() { this.root.rotation.x = this.root.rotation.z = 0; this.body.position.y = 0; this.hv = null; }
-  /** Turns the neck and head, on top of whatever clip is playing, towards a yaw and pitch given relative to the body. */
-  gaze(yaw, pitch, names) {
-    this.nk ||= names.map((n) => { let b = null; this.body.traverse((o) => { if (!b && o.isBone && o.name.startsWith(n)) b = o; }); return b; }).filter(Boolean); const n = this.nk.length; if (!n) return; this.root.updateWorldMatrix(true, true); const Y = this.root.rotation.y, D = new THREE.Quaternion().setFromEuler(new THREE.Euler(-pitch / n, yaw / n, 0, 'YXZ')), F = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Y); D.premultiply(F).multiply(F.clone().invert());
-    for (const b of this.nk) { const P = b.parent.getWorldQuaternion(new THREE.Quaternion()), L = P.clone().invert().multiply(D).multiply(P); b.quaternion.premultiply(L); b.updateWorldMatrix(false, true); }
-  }
   front(on) { for (const m of this.mats) m.uniforms.uFront.value = on ? 1 : 0; }
   em(v) { for (const m of this.mats) { m.userData.em ??= m.uniforms.uEm.value.clone(); m.uniforms.uEm.value.copy(m.userData.em).multiplyScalar(v); } }
 }

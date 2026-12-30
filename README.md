@@ -86,7 +86,7 @@ When something hunts you, the colour drains out of everything except red. Night 
 - **Hands** reach out of holes in the walls. If one catches you, you can't walk, you lose health and the noise draws the goo. Torchlight makes them curl back, so light the wall before you walk past it.
 - **The viewfinder** counts faces, draws a box round each one it finds, and shows TRACKING when you are being hunted. It sometimes finds a face where you can't see one. You can turn it off on the start page (**Recording display**).
 - **Arcade:** find the maintenance room and switch on breakers that add up exactly. Then win SEEP-MAN. Some of the old TVs have legs.
-- **Big Top:** play back what the organ plays, three rounds. Then win HEADLINERS. Then run.
+- **Big Top:** play back what the organ plays, three rounds. Then win HEADLINERS. Take the core and run: the goo comes for you.
 - **The Drain:** the cabin is alive. Move while it snores, freeze when its eyes open. The door code is painted on the walls and only shows in your torch beam.
 - **The Source:** put the three cores in the gate, shut the three valves, then run for the lift.
 

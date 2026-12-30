@@ -17,7 +17,7 @@ export class Recorder {
   detect(dt) {
     const g = this.g, h = g.player.head; this.ghostT -= dt; this.faceT -= dt; if (this.faceT > 0) return; this.faceT = 0.12; const L = [], see = (x, z) => hypot(x - h.x, z - h.z) < 15 && lineOfSight(g.level.map, h.x, h.z, x, z);
     for (const b of g.seep.bodies) if (!b.gone && b.up && see(b.x, b.z)) L.push({ x: b.x, y: b.p.y + 1.62 * (b.p.scale || 1) * (b.p.crawl > 0.5 ? 0.45 : 1), z: b.z, r: 0.17 });
-    const T = g.top.c.root.position; if (g.top.state !== 'gone' && see(T.x, T.z)) L.push({ x: T.x, y: T.y + 1.95, z: T.z, r: 0.26 }); for (const m of g.mimics) if (m.state === 'chase') { const c = m.c.root.position; if (see(c.x, c.z)) L.push({ x: c.x, y: 0.6, z: c.z, r: 0.2 }); }
+    for (const m of g.mimics) if (m.state === 'chase') { const c = m.c.root.position; if (see(c.x, c.z)) L.push({ x: c.x, y: 0.6, z: c.z, r: 0.2 }); }
     g.walls.faces(L);
     // nobody is there. it steps closer anyway
     if (this.ghost) { const G = this.ghost; G.t -= 0.12; if (G.t <= 0 || L.length) this.ghost = null; else { G.n = (G.n || 0) + 1; if (G.n % 5 === 0) { const d = hypot(G.x - h.x, G.z - h.z); if (d > 1.6) { G.x += ((h.x - G.x) / d) * 0.8; G.z += ((h.z - G.z) / d) * 0.8; g.audio.beep(1900, 0.03, { vol: 0.03, type: 'sine' }); } } L.push(G); } }

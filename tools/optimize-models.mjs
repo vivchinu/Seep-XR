@@ -16,8 +16,6 @@ import fs from 'node:fs';
 const SRC = process.env.MODEL_SRC || path.join(os.homedir(), 'Downloads');
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public/models');
 const MODELS = {
-  bigtop: { file: 'secret_of_the_mimic_-_busted_big_top.glb', tris: 34000, tex: 1024,
-    anims: ['Jumpscare', 'HallwayChase_05', 'PlenumSearchIdle', 'PlenumSearchLoop'] },
   cabin: { file: 'tragacienagas_-_living_swamp_cabin_animated (1).glb', tris: 42000, tex: 1024 },
   source: { file: 'bendy_and_the_ink_machine_-_alpha_map.glb', tris: 52000, tex: 1024, keepNodes: ['InkMachine'] },
   mimic: { file: 'reanimal_-_mimic_computer (1).glb', tris: 11000, tex: 1024 },

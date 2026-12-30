@@ -1,29 +1,9 @@
 import * as THREE from 'three';
 import { Creature, own } from './assets.js';
-import { steer, lineOfSight, idx, Z, NOPATH, roomBounds } from '../world/map.js';
+import { steer, lineOfSight, Z, roomBounds } from '../world/map.js';
 import { angTo } from './seep.js';
 
-const o = { x: 0, z: 0 }, NECK = ['neck1', 'neck2', 'neck3', 'head_'];
-/** Slumped on the stage like a broken prop. It turns its head when you are not looking. */
-export class BigTop {
-  constructor(g, asset) { this.g = g; const c = (this.c = new Creature(asset, { scale: 1.55, share: true })); g.scene.add(c.root); this.run = c.clip('HallwayChase', 1.05, 3.15); this.reset(); }
-  reset() { const r = this.c.root; r.position.set(56, 0.48, 29.4); r.rotation.y = 0; this.state = 'prop'; this.c.play('PlenumSearchIdle', { speed: 0.12, fade: 0 }); this.c.em(0.12); this.c.upright(); this.look = [0, 0]; this.v = 0; this.stun = 0; this.t = 0; }
-  wake() { this.state = 'wake'; this.t = 0; this.c.play('Jumpscare', { speed: 0.9, loop: false }); this.c.em(1.6); this.g.audio.play('roar', { pos: this.c.root.position, vol: 1.6, ref: 4 }); }
-  burst() { if (this.state === 'chase' && this.dist() < 7 && this.g.inView(this.c.root.position.x, 1, this.c.root.position.z, 0.7)) { this.stun = 1.5; this.g.audio.play('honk', { pos: this.c.root.position, vol: 1.2, rate: 0.6 }); } }
-  dist() { const h = this.g.player.head, p = this.c.root.position; return Math.hypot(h.x - p.x, h.z - p.z); }
-  update(dt) {
-    const g = this.g, r = this.c.root, p = r.position, h = g.player.head, d = this.dist(); r.visible = this.state !== 'gone' && (this.state !== 'prop' || d < 24); if (!r.visible) return; this.t += dt;
-    if (this.state === 'prop') { const seen = g.inView(p.x, 1.2, p.z, 0.6) && lineOfSight(g.level.map, h.x, h.z, p.x, p.z + 1.7); if (!seen && d < 16) { const a = Math.max(-0.9, Math.min(0.9, Math.atan2(h.x - p.x, h.z - p.z))), k = angTo(r.rotation.y + this.look[0], a); if (Math.abs(k) > 0.2) { r.rotation.y = a * 0.35; this.look = [a * 0.65, 0.12]; if (g.player.zone() === Z.CARNIVAL) g.audio.play('creak', { pos: p, vol: 0.9, rate: 0.7 }); } } this.c.mixer.update(dt); this.c.gaze(this.look[0], this.look[1], NECK); return; } // only ever moves while nobody is watching
-    if (this.state === 'wake') { r.rotation.y += angTo(r.rotation.y, Math.atan2(h.x - p.x, h.z - p.z)) * dt * 3; if (this.t > 1.9) { this.state = 'chase'; this.t = 0; this.c.play(this.run, { speed: 1.5 }); g.say('RUN', 1.6); } }
-    else if (this.state === 'chase') { this.stun -= dt; const F = g.playerField; steer(g.level.map, F, p.x, p.z, o); const far = F[idx(p.x | 0, p.z | 0)], hop = far === NOPATH && this.t < 5; if (d < 3 || hop) { o.x = (h.x - p.x) / d; o.z = (h.z - p.z) / d; } const top = this.stun > 0 ? 0 : (2.7 + Math.min(0.75, this.t * 0.06)) * g.options.speed; this.v += (top - this.v) * dt * 4; if (o.x || o.z) r.rotation.y += angTo(r.rotation.y, Math.atan2(o.x, o.z)) * Math.min(1, dt * 6); p.x += Math.sin(r.rotation.y) * this.v * dt; p.z += Math.cos(r.rotation.y) * this.v * dt; const q = { x: p.x, z: p.z }; if (p.y < 0.1 && !hop) { g.level.collide(q, 0.45); p.x = q.x; p.z = q.z; } p.y = Math.max(0, p.y - (p.z > 31 || p.x < 51 || p.x > 61 ? dt * 2 : 0));
-      this.st = (this.st || 0) + this.v * dt; if (this.st > 0.8) { this.st = 0; this.c.dip(0.42); g.audio.play('clunk', { pos: p, vol: 1.1, vary: 0.4, ref: 2.5 }); if (d < 9) { g.input.haptic(0, 0.4 * (1 - d / 9), 40); g.input.haptic(1, 0.4 * (1 - d / 9), 40); } } g.level.darkness.push({ x: p.x, z: p.z, r: 5, k: 0.6 });
-      if (d < 1.45 && this.stun <= 0) return g.die('bigtop'); if (g.player.safe || this.t > 34 || (!hop && far > 34)) { this.state = 'leave'; this.t = 0; g.audio.play('roar', { pos: p, vol: 1, rate: 0.8, ref: 3 }); } }
-    else if (this.state === 'leave') { p.y += dt * 2.6; if (this.t > 1.4) { this.state = 'gone'; g.audio.play('clunk', { pos: p, vol: 1.4, rate: 0.5, ref: 4 }); } }
-    this.c.heavy(dt, this.state === 'chase' ? this.v : 0, { bank: 0.045, pitch: 0.02, perMetre: this.state === 'chase' ? 0.5 : 0 }); this.c.mixer.update(dt); { const t = angTo(r.rotation.y, Math.atan2(h.x - p.x, h.z - p.z)), k = Math.min(1, dt * 5), on = this.state === 'chase' && this.stun <= 0 ? 1 : 0, L = this.look; L[0] += (Math.max(-1.1, Math.min(1.1, t)) * on + (this.stun > 0 ? Math.sin(this.t * 31) * 0.35 : 0) - L[0]) * k; L[1] += ((on ? Math.max(-0.4, Math.min(0.3, (h.y - 1.5) / Math.max(1, d))) : 0) - L[1]) * k; this.c.gaze(L[0], L[1], NECK); }
-  }
-  threat() { return this.state === 'chase' ? Math.max(0.4, 1 - this.dist() / 16) : this.state === 'wake' ? 0.9 : 0; }
-}
-
+const o = { x: 0, z: 0 };
 /** Asleep in the middle of the drain. Wade past while it snores; hold still when its eyes open. */
 export class Cabin {
   constructor(g, asset) { this.g = g; const c = (this.c = new Creature(asset, { scale: 1.3, share: true })); c.root.position.set(12.5, 0, 12); g.scene.add(c.root); g.level.solid(10.7, 10.4, 14.3, 13.6, 3); this.reset(); }
